@@ -6,6 +6,7 @@ resources:
   - https://github.com/argoproj/argo-cd/manifests/ha/cluster-install?ref=v3.3.9
   - projects
   - tc-github-platform.yaml
+  - tc-forgejo-platform.yaml
   - ./applications
   - namespace.yaml
   - vault-auth.yaml
@@ -15,5 +16,13 @@ patches:
   - path: patches/argocd-cm.yaml
   - path: patches/argocd-rbac-cm.yaml
   - path: patches/argocd-cmd-params-cm.yaml
+  - path: patches/argocd-ssh-known-hosts-cm.yaml
   - path: patches/redis-ha-haproxy-affinity-patch.yaml
   - path: patches/argocd-server-teleport.yaml
+  # TEMPORARY: disable auto-sync on all Applications during GitHub→Forgejo migration.
+  # Revert (delete this patch + the disable-automated-sync.yaml file) once the URL flip
+  # is verified healthy and we want self-heal/prune back on.
+  - path: patches/disable-automated-sync.yaml
+    target:
+      group: argoproj.io
+      kind: Application
