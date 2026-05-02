@@ -10,7 +10,7 @@ spec:
   project: default
   source:
     path: manifests/applications/talos-ccm
-    repoURL: git@github.com:toot-community/platform.git
+    repoURL: ssh://git@code.jorijn.com/toot.community/platform.git
     targetRevision: main
   syncPolicy:
     automated:
