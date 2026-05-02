@@ -5,7 +5,6 @@ namespace: argocd
 resources:
   - https://github.com/argoproj/argo-cd/manifests/ha/cluster-install?ref=v3.3.9
   - projects
-  - tc-github-platform.yaml
   - tc-forgejo-platform.yaml
   - ./applications
   - namespace.yaml
