@@ -1,2 +1,4 @@
-- op: remove
+- op: replace
   path: /spec/syncPolicy/automated
+  value:
+    enabled: false
