@@ -1,0 +1,13 @@
+---
+# Talos API - admin access only
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: talos-api
+portSelector:
+  ports:
+    - 50000
+  protocol: tcp
+ingress:
+%{ for cidr in admin_cidrs ~}
+  - subnet: ${cidr}
+%{ endfor ~}

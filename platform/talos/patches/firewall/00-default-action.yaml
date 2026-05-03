@@ -1,0 +1,5 @@
+---
+# Default-deny ingress; explicit accept rules in sibling files.
+apiVersion: v1alpha1
+kind: NetworkDefaultActionConfig
+ingress: block

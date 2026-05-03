@@ -45,7 +45,7 @@ resource "talos_machine_configuration_apply" "controlplane" {
   client_configuration        = talos_machine_secrets.this.client_configuration
   machine_configuration_input = data.talos_machine_configuration.controlplane.machine_configuration
   node                        = hcloud_server.controlplane[each.key].ipv4_address
-  config_patches = [
+  config_patches = concat([
     file("${path.module}/talos/patches/all-kubelet-extra-args.yaml"),
     file("${path.module}/talos/patches/all-no-cni.yaml"),
     file("${path.module}/talos/patches/all-set-timeservers.yaml"),
@@ -71,7 +71,7 @@ resource "talos_machine_configuration_apply" "controlplane" {
       hostname   = "${var.resource_prefix}cp-${each.key}"
       auto       = "off"
     }),
-  ]
+  ], local.firewall_patches_all)
 }
 
 resource "talos_machine_configuration_apply" "metal_worker" {
@@ -81,7 +81,7 @@ resource "talos_machine_configuration_apply" "metal_worker" {
   client_configuration        = talos_machine_secrets.this.client_configuration
   machine_configuration_input = data.talos_machine_configuration.worker.machine_configuration
   node                        = regex("^([^/]+)", each.value.public_ipv4_address)[0]
-  config_patches = [
+  config_patches = concat([
     file("${path.module}/talos/patches/all-kubelet-extra-args.yaml"),
     file("${path.module}/talos/patches/all-no-cni.yaml"),
     file("${path.module}/talos/patches/all-set-timeservers.yaml"),
@@ -117,7 +117,7 @@ resource "talos_machine_configuration_apply" "metal_worker" {
       hostname   = "${var.resource_prefix}wk-${each.key}"
       auto       = "off"
     }),
-  ]
+  ], local.firewall_patches_all)
 }
 
 resource "talos_machine_bootstrap" "this" {

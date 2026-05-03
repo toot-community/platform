@@ -1,0 +1,12 @@
+---
+# KubeSpan WireGuard - open to world (WireGuard crypto auth drops unauthorized packets silently)
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: kubespan-wireguard
+portSelector:
+  ports:
+    - 51820
+  protocol: udp
+ingress:
+  - subnet: 0.0.0.0/0
+  - subnet: ::/0
