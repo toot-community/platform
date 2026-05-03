@@ -1,0 +1,24 @@
+---
+# Pod-to-own-node-host traffic: pods on a node reaching services on that same
+# node's host stack via the node's public IP (e.g. metrics-server scraping local
+# kubelet, hubble-relay reaching local cilium-agent backend, vmagent scraping
+# local node-exporter). This path does NOT transit KubeSpan (destination IP is
+# local), so the implicit `iifname kubespan accept` rule never fires; without
+# this explicit allow, the default-deny chain drops the packet.
+#
+# Cross-node pod-to-host is already covered by KubeSpan tunnel + iifname accept.
+# Pod CIDR is intra-cluster only and not externally routable.
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: pod-to-host-tcp
+portSelector:
+  ports:
+    - 4240    # cilium-health
+    - 4244    # hubble peer
+    - 9100    # node-exporter
+    - 10250   # kubelet
+    - 10257   # kube-controller-manager
+    - 10259   # kube-scheduler
+  protocol: tcp
+ingress:
+  - subnet: ${pod_cidr}
