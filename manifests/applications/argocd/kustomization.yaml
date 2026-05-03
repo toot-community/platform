@@ -6,6 +6,7 @@ resources:
   - https://github.com/argoproj/argo-cd/manifests/ha/cluster-install?ref=v3.3.9
   - projects
   - tc-forgejo-platform.yaml
+  - argocd-secret.yaml
   - ./applications
   - namespace.yaml
   - vault-auth.yaml
