@@ -86,6 +86,13 @@
     },
     {
       "matchManagers": [
+        "kustomize"
+      ],
+      "matchCurrentVersion": "/^0\\.0\\.0$/",
+      "enabled": false
+    },
+    {
+      "matchManagers": [
         "terraform"
       ],
       "matchFileNames": [
