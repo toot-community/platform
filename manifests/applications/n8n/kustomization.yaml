@@ -15,4 +15,4 @@ resources:
 
 images:
   - name: n8nio/n8n
-    newTag: 2.19.2@sha256:385ea908fee7f77792ccf1a1cfd8f1509f2b55d9b20db7b3b00df5e8f85d8875
+    newTag: 2.20.1@sha256:e9aea215ab8149c8e08f34fdce0a83fc1c06733b4cf37c227cab54a8abdea608
