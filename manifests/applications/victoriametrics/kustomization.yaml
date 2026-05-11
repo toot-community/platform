@@ -17,7 +17,7 @@ helmCharts:
     includeCRDs: true
     repo: https://victoriametrics.github.io/helm-charts/
   - name: prometheus-operator-crds
-    version: "28.0.1"
+    version: "29.0.0"
     releaseName: prometheus-operator-crds
     namespace: victoriametrics
     includeCRDs: true
