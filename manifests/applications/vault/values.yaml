@@ -73,6 +73,7 @@ server:
 
       config: |
         ui = true
+        disable_mlock = true
 
         listener "tcp" {
           tls_disable     = 0
