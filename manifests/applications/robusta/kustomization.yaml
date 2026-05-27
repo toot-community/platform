@@ -13,3 +13,9 @@ helmCharts:
     namespace: robusta
     valuesFile: helm-values.yaml
     repo: https://robusta-charts.storage.googleapis.com
+
+images:
+  - name: robustadev/robusta-runner
+    newTag: 0.39.0
+  - name: robustadev/holmes
+    newTag: 0.30.1
