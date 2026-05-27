@@ -394,7 +394,9 @@ vpas:
       name: vmalert-vm
     resourcePolicy:
       containerPolicies:
-        - containerName: "*"
+      - containerName: vmalert
+        minAllowed:
+          memory: 175Mi
   - name: vmsingle-vm-vpa
     namespace: victoriametrics
     targetRef:
