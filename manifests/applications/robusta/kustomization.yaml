@@ -18,6 +18,6 @@ images:
   - name: robustadev/robusta-runner
     newTag: 0.39.0@sha256:9514ee85693d08a27854810af9953b4abb6417c72bee960ebbda48b5ed56b197
   - name: robustadev/holmes
-    newTag: 0.30.1@sha256:f955ce07cbb60f1a44ba63029da92f374c02c46b1ff4a12d8bed355b10728666
+    newTag: 0.31.0@sha256:75bf1ef49837e70cac6d54970e5796994596192c9ca33a6f9094049b962e9594
   - name: robustadev/kubewatch
     newTag: v2.14.0@sha256:b20720545876582146a72e968507b93a89eb0e8c1b4827813f1f8f7a93f04822
