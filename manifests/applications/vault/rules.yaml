@@ -19,7 +19,7 @@ spec:
           annotations:
             summary: "Vault node is sealed or unreachable"
             description: >-
-              Vault pod {{ $labels.pod | default "unknown" }} is sealed or not
+              Vault pod {{ $labels.pod }} is sealed or not
               returning metrics. When sealed, Vault cannot serve requests.
         - alert: VaultDown
           expr: up{job="vault"} == 0
