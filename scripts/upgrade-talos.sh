@@ -315,9 +315,9 @@ upgrade_node() {
 
   log "INFO" "Running talosctl upgrade on ${node_name}"
   if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT}"
+    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=false"
   else
-    talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}"
+    talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=false
   fi
 
   log "INFO" "Waiting for Talos API on ${node_name}"
