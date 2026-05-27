@@ -24,6 +24,10 @@ spec:
           initContainers:
             - name: snapshot
               image: hashicorp/vault:2.0.1@sha256:7553550027156b8f04e81f61a98c3f53a7bce57104f2a400e2012c851f66ac19
+              securityContext:
+                capabilities:
+                  add:
+                    - IPC_LOCK
               command:
                 - /bin/sh
                 - -c
