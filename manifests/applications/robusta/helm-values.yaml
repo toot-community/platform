@@ -39,7 +39,11 @@ holmes:
     prometheus/metrics:
       enabled: true
       config:
-        prometheus_url: http://vmsingle-vm.victoriametrics.svc.cluster.local.:8429
+        prometheus_url: http://vmsingle-vm.victoriametrics.svc.cluster.local:8428
+    victorialogs:
+      enabled: true
+      config:
+        api_url: http://vl-victoria-logs-single-server.victorialogs.svc.cluster.local:9428
     kubernetes/live-metrics:
       enabled: true
 
