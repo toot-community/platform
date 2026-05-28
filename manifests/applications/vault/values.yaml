@@ -10,7 +10,13 @@ serverTelemetry:
     interval: 30s
     scrapeTimeout: 10s
     tlsConfig:
-      insecureSkipVerify: true
+      # Scrapes the vault-active service (pod IPs, no IP SAN), so pin serverName
+      # to a cert SAN. CA secret is resolved from the vault namespace.
+      ca:
+        secret:
+          name: vault-ca-tls
+          key: ca.crt
+      serverName: vault-active.vault.svc.cluster.local
     authorization:
       credentials:
         name: vault-metrics-token

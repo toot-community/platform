@@ -1,0 +1,40 @@
+# Chart's built-in ServiceMonitor only scrapes the vault-active service (leader),
+# so standby nodes are invisible to per-pod alerts. This scrapes the headless
+# vault-internal service to cover all replicas. Resulting job label: "vault-internal".
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: vault-all-pods
+  namespace: vault
+  labels:
+    release: prometheus
+spec:
+  namespaceSelector:
+    matchNames:
+      - vault
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: vault
+      app.kubernetes.io/name: vault
+      vault-internal: "true"
+  endpoints:
+    - port: https
+      scheme: https
+      path: /v1/sys/metrics
+      params:
+        format:
+          - prometheus
+      interval: 30s
+      scrapeTimeout: 10s
+      authorization:
+        credentials:
+          name: vault-metrics-token
+          key: token
+      tlsConfig:
+        # Targets are pod IPs (no IP SAN), so pin serverName to a cert SAN.
+        # All replicas serve the same vault-server-tls cert.
+        ca:
+          secret:
+            name: vault-ca-tls
+            key: ca.crt
+        serverName: vault.vault.svc.cluster.local

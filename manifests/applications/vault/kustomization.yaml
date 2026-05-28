@@ -8,6 +8,7 @@ resources:
   - backup
   - metrics-token-rotation
   - rules.yaml
+  - servicemonitor-all-pods.yaml
   - networkpolicies.yaml
   - vault-auth-global.yaml
   - vault-metrics-token.yaml

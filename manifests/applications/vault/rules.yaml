@@ -12,7 +12,9 @@ spec:
       interval: 30s
       rules:
         - alert: VaultSealed
-          expr: vault_core_unsealed == 0 or absent(vault_core_unsealed{job="vault"})
+          expr: >-
+            vault_core_unsealed{job="vault-internal"} == 0
+            or absent(vault_core_unsealed{job="vault-internal"})
           for: 1m
           labels:
             severity: critical
@@ -22,7 +24,7 @@ spec:
               Vault pod {{ $labels.pod }} is sealed or not
               returning metrics. When sealed, Vault cannot serve requests.
         - alert: VaultDown
-          expr: up{job="vault"} == 0
+          expr: up{job="vault-internal"} == 0
           for: 1m
           labels:
             severity: critical
@@ -31,8 +33,8 @@ spec:
             description: "Vault pod {{ $labels.pod }} is not responding to metric scrapes."
         - alert: VaultNoActiveNode
           expr: >-
-            sum(vault_core_active) == 0
-            or absent(vault_core_active{job="vault"})
+            sum(vault_core_active{job="vault-internal"}) == 0
+            or absent(vault_core_active{job="vault-internal"})
           for: 30s
           labels:
             severity: critical
@@ -42,7 +44,7 @@ spec:
               Vault cluster has no active leader. All write requests will fail.
               Check Raft quorum and pod health.
         - alert: VaultAuditLogFailure
-          expr: increase(vault_audit_log_request_failure[5m]) > 0
+          expr: increase(vault_audit_log_request_failure{job="vault-internal"}[5m]) > 0
           labels:
             severity: critical
           annotations:
@@ -51,7 +53,7 @@ spec:
               Vault cannot write to an audit log device. If all audit devices
               fail, Vault will stop serving all requests.
         - alert: VaultClusterUnhealthy
-          expr: vault_autopilot_healthy == 0
+          expr: vault_autopilot_healthy{job="vault-internal"} == 0
           for: 1m
           labels:
             severity: critical
@@ -61,7 +63,7 @@ spec:
               The Raft autopilot health check failed. The cluster may not have
               quorum or a node may be in a bad state.
         - alert: VaultRaftQuorumInstability
-          expr: increase(vault_raft_transition_leader_lease_timeout[5m]) > 0
+          expr: increase(vault_raft_transition_leader_lease_timeout{job="vault-internal"}[5m]) > 0
           labels:
             severity: critical
           annotations:
@@ -73,14 +75,14 @@ spec:
       interval: 60s
       rules:
         - alert: VaultLeadershipChange
-          expr: changes(vault_core_active[5m]) > 0
+          expr: changes(vault_core_active{job="vault-internal"}[5m]) > 0
           labels:
             severity: warning
           annotations:
             summary: "Vault leadership changed"
             description: "Vault leader election occurred in the last 5 minutes."
         - alert: VaultRaftHighCommitTime
-          expr: vault_raft_commitTime{quantile="0.99"} > 2000
+          expr: vault_raft_commitTime{job="vault-internal",quantile="0.99"} > 2000
           for: 5m
           labels:
             severity: warning
@@ -90,7 +92,7 @@ spec:
               Raft p99 commit time is {{ $value }}ms (threshold: 2000ms).
               Check storage I/O performance.
         - alert: VaultRaftFollowerLag
-          expr: vault_raft_leader_lastContact{quantile="0.99"} > 500
+          expr: vault_raft_leader_lastContact{job="vault-internal",quantile="0.99"} > 500
           for: 5m
           labels:
             severity: warning
@@ -100,7 +102,7 @@ spec:
               Raft follower p99 last-contact time is {{ $value }}ms
               (threshold: 500ms). Check network or disk contention.
         - alert: VaultRaftFailureTolerance
-          expr: vault_autopilot_failure_tolerance < 1
+          expr: vault_autopilot_failure_tolerance{job="vault-internal"} < 1
           for: 5m
           labels:
             severity: warning
@@ -110,7 +112,7 @@ spec:
               The Raft cluster can tolerate {{ $value }} more node failures.
               Ensure all 3 replicas are healthy.
         - alert: VaultHighMemoryUsage
-          expr: vault_runtime_sys_bytes / (1024*1024*1024) > 0.85
+          expr: vault_runtime_sys_bytes{job="vault-internal"} / (1024*1024*1024) > 0.85
           for: 10m
           labels:
             severity: warning
@@ -118,7 +120,7 @@ spec:
             summary: "Vault memory usage approaching container limit"
             description: "Vault is using {{ $value | humanize }}GB of memory (limit: 1Gi)."
         - alert: VaultTokenCountHigh
-          expr: vault_token_count > 100000
+          expr: vault_token_count{job="vault-internal"} > 100000
           for: 30m
           labels:
             severity: warning
@@ -126,7 +128,7 @@ spec:
             summary: "Vault token count elevated"
             description: "Vault has {{ $value }} active tokens. Possible token leak."
         - alert: VaultNonExpiringTokens
-          expr: vault_token_count_by_ttl{creation_ttl="+Inf"} > 5
+          expr: vault_token_count_by_ttl{job="vault-internal",creation_ttl="+Inf"} > 5
           for: 5m
           labels:
             severity: warning
@@ -136,7 +138,7 @@ spec:
               There are {{ $value }} tokens with infinite TTL. Non-expiring
               tokens are a security risk and should be minimized.
         - alert: VaultHighGoroutineCount
-          expr: vault_runtime_num_goroutines > 10000
+          expr: vault_runtime_num_goroutines{job="vault-internal"} > 10000
           for: 10m
           labels:
             severity: warning
