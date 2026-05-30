@@ -612,7 +612,12 @@ vpas:
       name: mastodon-cleanup-unused-media
     resourcePolicy:
       containerPolicies:
+        # bursty `tootctl media remove`; floor the limit so VPA can't shrink it
+        # below peak usage (default RequestsAndLimits + 1:1 ratio -> OOM). Mirrors
+        # the microblog-network cleanup VPAs.
         - containerName: "*"
+          minAllowed:
+            memory: 2Gi
   - name: mastodon-cleanup-unused-media-profiles-vpa
     namespace: toot-community
     targetRef:
@@ -621,7 +626,10 @@ vpas:
       name: mastodon-cleanup-unused-media-profiles
     resourcePolicy:
       containerPolicies:
+        # bursty cleanup; floor the limit so VPA can't shrink it below peak -> OOM
         - containerName: "*"
+          minAllowed:
+            memory: 2Gi
   - name: mastodon-remove-preview-cards-vpa
     namespace: toot-community
     targetRef:
@@ -630,7 +638,10 @@ vpas:
       name: mastodon-remove-preview-cards
     resourcePolicy:
       containerPolicies:
+        # bursty cleanup; floor the limit so VPA can't shrink it below peak -> OOM
         - containerName: "*"
+          minAllowed:
+            memory: 2Gi
   - name: mastodon-db-migrate-post-vpa
     namespace: toot-community
     targetRef:
