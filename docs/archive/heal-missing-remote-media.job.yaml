@@ -1,0 +1,99 @@
+# One-off Job to heal remote avatars/headers whose storage object is missing.
+# Mirrors the mastodon-sidekiq pod env. Runs scripts/heal_missing_remote_media.rb
+# from a ConfigMap so the .rb stays the single source of truth.
+#
+# Usage:
+#   # 1. (re)create the script ConfigMap from the repo file:
+#   kubectl -n toot-community create configmap heal-missing-remote-media \
+#     --from-file=heal.rb=scripts/heal_missing_remote_media.rb \
+#     --dry-run=client -o yaml | kubectl apply -f -
+#
+#   # 2. dry-run scan first (this manifest defaults to DRY_RUN=1):
+#   kubectl apply -f scripts/heal-missing-remote-media.job.yaml
+#   kubectl -n toot-community logs -f job/heal-missing-remote-media
+#
+#   # 3. real heal: set DRY_RUN="0" below (and SCOPE/START_ID as needed),
+#   #    delete the finished job, re-apply:
+#   kubectl -n toot-community delete job heal-missing-remote-media
+#   kubectl apply -f scripts/heal-missing-remote-media.job.yaml
+#
+# Resumable: if the pod dies, read the last "last_id=" from the logs, set
+# START_ID to it below, delete + re-apply.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: heal-missing-remote-media
+  namespace: toot-community
+spec:
+  backoffLimit: 0                 # don't auto-restart a long scan from scratch; resume via START_ID
+  ttlSecondsAfterFinished: 86400  # auto-clean 24h after completion
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mastodon
+        app.kubernetes.io/component: heal-job
+    spec:
+      restartPolicy: Never
+      serviceAccountName: mastodon
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 991
+        runAsGroup: 991
+        fsGroup: 991
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: heal
+          image: ghcr.io/mastodon/mastodon:v4.5.10@sha256:76c86c32af11e0bf152d77e23055f65459c2fb34e5b089c64367bee37f78df00
+          command: ["bin/rails", "runner", "/heal/heal.rb"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - configMapRef:
+                name: mastodon-env
+            - secretRef:
+                name: mastodon-secrets-env
+            - secretRef:
+                name: mastodon-s3-credentials
+          env:
+            - name: DB_POOL
+              value: "25"
+            - name: MASTODON_PROMETHEUS_EXPORTER_ENABLED
+              value: "false"
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: database-app, key: username } }
+            - name: DB_PASS
+              valueFrom: { secretKeyRef: { name: database-app, key: password } }
+            - name: ES_PASS
+              valueFrom: { secretKeyRef: { name: elasticsearch-es-elastic-user, key: elastic } }
+            # ---- heal script parameters (edit these) ----
+            - name: DRY_RUN
+              value: "0"          # "1" = scan only. "0" = actually heal.
+            - name: SCOPE
+              value: "all"        # engaged | all   (or set DOMAIN below)
+            # - name: DOMAIN
+            #   value: "mastodon.social"
+            - name: CONCURRENCY
+              value: "12"
+            - name: START_ID
+              value: "0"
+            - name: LIMIT
+              value: "0"
+            - name: PROGRESS
+              value: "500"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 3Gi
+          volumeMounts:
+            - name: heal-script
+              mountPath: /heal
+              readOnly: true
+      volumes:
+        - name: heal-script
+          configMap:
+            name: heal-missing-remote-media
