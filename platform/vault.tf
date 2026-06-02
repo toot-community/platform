@@ -80,11 +80,12 @@ resource "vault_kubernetes_auth_backend_role" "vault_metrics_rotation" {
 # --- Token Auth Roles ---
 
 resource "vault_token_auth_backend_role" "prometheus_metrics" {
-  role_name        = "prometheus-metrics"
-  orphan           = true
-  token_period     = 1209600
-  token_type       = "service"
-  allowed_policies = [vault_policy.prometheus_metrics.name]
+  role_name               = "prometheus-metrics"
+  orphan                  = true
+  token_period            = 1209600
+  token_type              = "service"
+  token_no_default_policy = true
+  allowed_policies        = [vault_policy.prometheus_metrics.name]
 }
 
 # --- Custom Policies ---

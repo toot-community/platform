@@ -33,33 +33,41 @@ spec:
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
-                  drop: ["ALL"]
+                  add:
+                    - IPC_LOCK
               command:
                 - /bin/sh
                 - -c
                 - |
-                  set -euo pipefail
+                  set -eu
 
                   # Authenticate via Kubernetes auth
                   VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login \
                     role=vault-metrics-rotation \
                     jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)")
                   export VAULT_TOKEN
+                  ROTATION_TOKEN="${VAULT_TOKEN}"
 
                   # Read the current token (if it exists) so we can revoke it later
                   OLD_TOKEN=""
-                  if vault kv get -field=token secret/vault/metrics-token 2>/dev/null; then
-                    OLD_TOKEN=$(vault kv get -field=token secret/vault/metrics-token)
+                  if OLD_TOKEN=$(vault kv get -field=token secret/vault/metrics-token 2>/dev/null); then
+                    :
                   fi
 
                   # Create a new periodic token via the prometheus-metrics token role
                   NEW_TOKEN=$(vault token create \
                     -role=prometheus-metrics \
+                    -policy=prometheus-metrics \
+                    -no-default-policy \
                     -display-name=prometheus-scraper \
                     -field=token)
 
+                  # Verify the new token can read Vault metrics before publishing it
+                  VAULT_TOKEN="${NEW_TOKEN}" vault read -format=json sys/metrics >/dev/null
+                  export VAULT_TOKEN="${ROTATION_TOKEN}"
+
                   # Store the new token in KV for VSO to sync
-                  vault kv put secret/vault/metrics-token token="${NEW_TOKEN}"
+                  vault kv put secret/vault/metrics-token token="${NEW_TOKEN}" >/dev/null
 
                   # Revoke the old token (best-effort)
                   if [ -n "${OLD_TOKEN}" ]; then
