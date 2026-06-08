@@ -10,7 +10,7 @@ spec:
   project: default
   source:
     path: manifests/applications/vpa-resources
-    repoURL: ssh://git@code.jorijn.com/toot.community/platform.git
+    repoURL: ssh://git@github.com/jorijn/platform.git
     targetRevision: main
   syncPolicy:
     automated:
