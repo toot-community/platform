@@ -111,7 +111,7 @@ vmsingle:
           domain: platform
         annotations:
           teleport.dev/name: platform-victoriametrics
-          teleport.dev/port: "8429"
+          teleport.dev/port: "8428"
           teleport.dev/protocol: http
           teleport.dev/description: "VictoriaMetrics time-series database"
       spec: {}
