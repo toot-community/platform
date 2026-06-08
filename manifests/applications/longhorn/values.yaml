@@ -1,7 +1,7 @@
 defaultBackupStore:
   backupTarget: "s3://longhorn-backups@auto/"
   backupTargetCredentialSecret: longhorn-backups-credentials
-  pollInterval: 300
+  pollInterval: 86400
 
 metrics:
   serviceMonitor:
