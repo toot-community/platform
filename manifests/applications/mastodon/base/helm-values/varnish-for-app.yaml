@@ -32,23 +32,23 @@ varnish:
     # https://github.com/varnish/toolbox/tree/master/vcls/hit-miss
     include "hit-miss.vcl";
     
-    import dynamic;
+    import reqwest;
     import std;
 
     backend default none;
-    
-    acl ipv4_only { "0.0.0.0"/0; }
-    
+
     sub vcl_init {
-        new d = dynamic.director(
-            port = "{{ .Values.backend.port }}",
-            ttl = 1s,
-            whitelist = ipv4_only
+        new d = reqwest.client(
+            base_url = "http://{{ .Values.backend.host }}:{{ .Values.backend.port }}",
+            follow = 0,
+            auto_gzip = false,
+            auto_deflate = false,
+            auto_brotli = false
         );
     }
     
     sub vcl_recv {
-        set req.backend_hint = d.backend("{{ .Values.backend.host }}");
+        set req.backend_hint = d.backend();
     
         if (req.url == "/__health") {
             return (synth(200, "OK"));
@@ -157,3 +157,6 @@ varnish:
             return (deliver);
         }
     }
+
+securityContext:
+  runAsNonRoot: true
