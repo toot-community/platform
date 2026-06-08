@@ -3,4 +3,4 @@ kind: Kustomization
 namespace: kube-system
 
 resources:
-  - github.com/kubernetes-sigs/descheduler/kubernetes/deployment?ref=v0.35.1
+  - github.com/kubernetes-sigs/descheduler/kubernetes/deployment?ref=2908b4308964b9e7ebc7a25449500c4762770a3e
