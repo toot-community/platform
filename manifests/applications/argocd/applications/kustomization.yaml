@@ -28,3 +28,12 @@ resources:
   - local-path-storage.yaml
   - teleport.yaml
   - vault.yaml
+
+patches:
+  - target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: Application
+    patch: |-
+      - op: remove
+        path: /spec/syncPolicy/automated
