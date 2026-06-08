@@ -25,9 +25,9 @@ grafana:
   service:
     labels:
       teleport.dev/enabled: "true"
-      domain: toot-community
+      domain: platform
     annotations:
-      teleport.dev/name: tc-grafana
+      teleport.dev/name: platform-grafana
       teleport.dev/port: "80"
       teleport.dev/protocol: http
       teleport.dev/description: "Grafana monitoring dashboards"
@@ -53,7 +53,7 @@ grafana:
       check_for_updates: true
       reporting_enabled: true
     server:
-      root_url: https://monitoring.toot.community
+      root_url: https://monitoring.jorijn.dev
       enable_gzip: true
     auth:
       disable_login_form: true
@@ -68,7 +68,7 @@ grafana:
       email_attribute_path: email
       login_attribute_path: preferred_username
       name_attribute_path: name
-      role_attribute_path: contains(groups[*], 'toot-community:grafana-admin') && 'Admin'
+      role_attribute_path: contains(groups[*], 'jorijn-com:grafana-administrators') && 'Admin' || contains(groups[*], 'jorijn-com:grafana-users') && 'Viewer'
       role_attribute_strict: true
       auto_login: true
       use_pkce: false
@@ -108,9 +108,9 @@ vmsingle:
       metadata:
         labels:
           teleport.dev/enabled: "true"
-          domain: toot-community
+          domain: platform
         annotations:
-          teleport.dev/name: tc-victoriametrics
+          teleport.dev/name: platform-victoriametrics
           teleport.dev/port: "8429"
           teleport.dev/protocol: http
           teleport.dev/description: "VictoriaMetrics time-series database"
@@ -241,9 +241,9 @@ alertmanager:
       metadata:
         labels:
           teleport.dev/enabled: "true"
-          domain: toot-community
+          domain: platform
         annotations:
-          teleport.dev/name: tc-alertmanager
+          teleport.dev/name: platform-alertmanager
           teleport.dev/port: "9093"
           teleport.dev/protocol: http
           teleport.dev/description: "Alertmanager alert routing"

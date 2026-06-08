@@ -4,5 +4,5 @@ metadata:
   name: argocd-rbac-cm
 data:
   policy.csv: |
-    g, toot-community:argocd-admin, role:admin
+    g, jorijn-com:argocd-administrators, role:admin
   scopes: "[groups, email]"

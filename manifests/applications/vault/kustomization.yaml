@@ -23,9 +23,9 @@ patches:
         name: vault-ui
         labels:
           teleport.dev/enabled: "true"
-          domain: toot-community
+          domain: platform
         annotations:
-          teleport.dev/name: tc-vault
+          teleport.dev/name: platform-vault
           teleport.dev/port: "8200"
           teleport.dev/protocol: https
           teleport.dev/insecure-skip-verify: "true"

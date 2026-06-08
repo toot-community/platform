@@ -22,9 +22,9 @@ patches:
         name: longhorn-frontend
         labels:
           teleport.dev/enabled: "true"
-          domain: toot-community
+          domain: platform
         annotations:
-          teleport.dev/name: tc-longhorn
+          teleport.dev/name: platform-longhorn
           teleport.dev/port: "80"
           teleport.dev/protocol: http
           teleport.dev/description: "Longhorn distributed storage management"
