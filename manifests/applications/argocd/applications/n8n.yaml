@@ -12,3 +12,8 @@ spec:
     path: manifests/applications/n8n
     repoURL: ssh://git@code.jorijn.com/toot.community/platform.git
     targetRevision: main
+  syncPolicy:
+    automated:
+      enabled: false
+      prune: true
+      selfHeal: true
