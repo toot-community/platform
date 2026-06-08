@@ -12,7 +12,3 @@ spec:
     path: manifests/applications/elastic-operator
     repoURL: ssh://git@code.jorijn.com/toot.community/platform.git
     targetRevision: main
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true

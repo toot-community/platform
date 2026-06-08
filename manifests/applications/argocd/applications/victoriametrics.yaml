@@ -13,9 +13,6 @@ spec:
     repoURL: ssh://git@code.jorijn.com/toot.community/platform.git
     targetRevision: main
   syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
     syncOptions:
     - ServerSideApply=true
     - RespectIgnoreDifferences=true
