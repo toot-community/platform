@@ -29,8 +29,6 @@ serviceMonitor:
 image:
   repository: cloudflare/cloudflared
   pullPolicy: IfNotPresent
-  # If supplied, this overrides "latest"
-  tag: ""
 
 replicaCount: 2
 
