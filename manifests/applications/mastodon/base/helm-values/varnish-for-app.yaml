@@ -48,6 +48,10 @@ varnish:
     }
     
     sub vcl_recv {
+        if (req.url ~ "(?i)^(https?://|//)") {
+            return (synth(400, "Absolute URLs are not allowed"));
+        }
+
         set req.backend_hint = d.backend();
     
         if (req.url == "/__health") {
