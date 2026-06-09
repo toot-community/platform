@@ -3,8 +3,27 @@ locals {
   # (floating IP assignment, talos bootstrap, kubeconfig retrieval).
   bootstrap_node = keys(var.controlplane_nodes)[0]
 
-  # Pod CIDR — must match cluster.network.podSubnets in all-set-up-networking.yaml.
-  pod_cidr = "10.244.0.0/16"
+  # IPv4 remains the primary family. Keep these values first in every rendered
+  # Kubernetes/Talos subnet list.
+  pod_cidr_v4     = "10.244.0.0/16"
+  service_cidr_v4 = "10.96.0.0/12"
+
+  cluster_pod_cidrs = concat(
+    [local.pod_cidr_v4],
+    var.enable_dual_stack_cluster_network ? [var.pod_cidr_v6] : [],
+  )
+
+  cluster_service_cidrs = concat(
+    [local.service_cidr_v4],
+    var.enable_dual_stack_cluster_network ? [var.service_cidr_v6] : [],
+  )
+
+  # Firewall rules may be safely staged before Talos/Kubernetes dual-stack is
+  # enabled, so include the IPv6 Pod CIDR as soon as it is chosen.
+  firewall_pod_cidrs = compact([
+    local.pod_cidr_v4,
+    var.pod_cidr_v6,
+  ])
 
   # Firewall patches shared across CP + workers.
   # Cross-node inter-node ports (kubelet, VXLAN, etcd, hubble, cilium-health) are intentionally
@@ -21,7 +40,7 @@ locals {
       admin_cidrs = var.whitelist_admins
     }),
     templatefile("${path.module}/talos/patches/firewall/pod-to-host.yaml.tftpl", {
-      pod_cidr = local.pod_cidr
+      pod_cidrs = local.firewall_pod_cidrs
     }),
   ]
 }
