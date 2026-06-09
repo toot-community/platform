@@ -60,6 +60,41 @@ variable "metal_nodes" {
   default = {}
 }
 
+variable "pod_cidr_v6" {
+  description = "Optional IPv6 Pod CIDR for dual-stack Kubernetes networking. Keep null until the Talos/Cilium dual-stack migration starts."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.pod_cidr_v6 == null || (can(cidrhost(var.pod_cidr_v6, 0)) && strcontains(var.pod_cidr_v6, ":"))
+    error_message = "pod_cidr_v6 must be null or a valid IPv6 CIDR."
+  }
+}
+
+variable "service_cidr_v6" {
+  description = "Optional IPv6 Service CIDR for dual-stack Kubernetes networking. Keep null until the Talos/Cilium dual-stack migration starts."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.service_cidr_v6 == null || (can(cidrhost(var.service_cidr_v6, 0)) && strcontains(var.service_cidr_v6, ":"))
+    error_message = "service_cidr_v6 must be null or a valid IPv6 CIDR."
+  }
+}
+
+variable "enable_dual_stack_cluster_network" {
+  description = "When true, render IPv6 Pod and Service CIDRs into Talos cluster.network. Keep false while only staging firewall support."
+  type        = bool
+  default     = false
+}
+
+check "dual_stack_cluster_network_has_ipv6_cidrs" {
+  assert {
+    condition     = !var.enable_dual_stack_cluster_network || (var.pod_cidr_v6 != null && var.service_cidr_v6 != null)
+    error_message = "pod_cidr_v6 and service_cidr_v6 must be set before enable_dual_stack_cluster_network can be true."
+  }
+}
+
 variable "r2_buckets" {
   description = "Map of R2 buckets keyed by name. When vault_secret is set, the bucket's S3 credentials are written to Vault KV v2 at the specified path. Use extra_fields to include additional static key/value pairs in the secret."
   type = map(object({

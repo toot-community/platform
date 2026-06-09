@@ -49,7 +49,10 @@ resource "talos_machine_configuration_apply" "controlplane" {
     file("${path.module}/talos/patches/all-kubelet-extra-args.yaml"),
     file("${path.module}/talos/patches/all-no-cni.yaml"),
     file("${path.module}/talos/patches/all-set-timeservers.yaml"),
-    file("${path.module}/talos/patches/all-set-up-networking.yaml"),
+    templatefile("${path.module}/talos/patches/all-set-up-networking.yaml.tftpl", {
+      pod_cidrs     = local.cluster_pod_cidrs
+      service_cidrs = local.cluster_service_cidrs
+    }),
     file("${path.module}/talos/patches/cp-apiserver-audit-policy.yaml"),
     file("${path.module}/talos/patches/cp-enable-talos-service-accounts.yaml"),
     file("${path.module}/talos/patches/cp-hcloud-install-disk.yaml"),
@@ -85,7 +88,10 @@ resource "talos_machine_configuration_apply" "metal_worker" {
     file("${path.module}/talos/patches/all-kubelet-extra-args.yaml"),
     file("${path.module}/talos/patches/all-no-cni.yaml"),
     file("${path.module}/talos/patches/all-set-timeservers.yaml"),
-    file("${path.module}/talos/patches/all-set-up-networking.yaml"),
+    templatefile("${path.module}/talos/patches/all-set-up-networking.yaml.tftpl", {
+      pod_cidrs     = local.cluster_pod_cidrs
+      service_cidrs = local.cluster_service_cidrs
+    }),
     file("${path.module}/talos/patches/worker-elasticsearch.yaml"),
     file("${path.module}/talos/patches/worker-kubespan.yaml"),
     file("${path.module}/talos/patches/worker-longhorn-volume.yaml"),
@@ -133,4 +139,3 @@ resource "talos_cluster_kubeconfig" "this" {
 
   depends_on = [talos_machine_bootstrap.this]
 }
-

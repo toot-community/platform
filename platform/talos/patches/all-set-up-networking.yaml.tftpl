@@ -1,0 +1,10 @@
+cluster:
+  network:
+    podSubnets:
+%{ for cidr in pod_cidrs ~}
+      - ${cidr}
+%{ endfor ~}
+    serviceSubnets:
+%{ for cidr in service_cidrs ~}
+      - ${cidr}
+%{ endfor ~}

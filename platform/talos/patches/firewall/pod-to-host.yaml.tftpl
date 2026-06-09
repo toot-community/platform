@@ -21,4 +21,6 @@ portSelector:
     - 10259   # kube-scheduler
   protocol: tcp
 ingress:
-  - subnet: ${pod_cidr}
+%{ for cidr in pod_cidrs ~}
+  - subnet: ${cidr}
+%{ endfor ~}
