@@ -1,14 +1,20 @@
+locals {
+  secret_paths = var.secret_paths == null ? ["${var.app_name}/*"] : var.secret_paths
+}
+
 resource "vault_policy" "this" {
   name = "${var.app_name}-readonly"
 
   policy = <<-EOT
-    path "${var.kv_mount_path}/data/${var.app_name}/*" {
+    %{ for secret_path in local.secret_paths ~}
+    path "${var.kv_mount_path}/data/${secret_path}" {
       capabilities = ["read"]
     }
 
-    path "${var.kv_mount_path}/metadata/${var.app_name}/*" {
+    path "${var.kv_mount_path}/metadata/${secret_path}" {
       capabilities = ["read", "list"]
     }
+    %{ endfor ~}
   EOT
 }
 

@@ -40,6 +40,7 @@ module "vault_app_identity" {
   namespace         = each.value.namespace
   service_account   = each.value.service_account
   token_ttl         = each.value.token_ttl
+  secret_paths      = each.value.secret_paths
   auth_backend_path = vault_auth_backend.kubernetes.path
   kv_mount_path     = vault_mount.kv.path
 }

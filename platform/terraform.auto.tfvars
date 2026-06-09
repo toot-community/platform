@@ -68,7 +68,17 @@ controlplane_nodes = {
 
 # --- Vault App Identities ---
 vault_apps = {
-  argocd            = { namespace = "argocd", audience = "vault" }
+  argocd = {
+    namespace    = "argocd"
+    audience     = "vault"
+    secret_paths = ["argocd/argocd-secrets", "argocd/tc-github-platform"]
+  }
+  argocd-webhook = {
+    namespace       = "argocd"
+    audience        = "vault"
+    service_account = "argocd-vso-webhook"
+    secret_paths    = ["argocd-webhook/argocd-secret"]
+  }
   cloudflared       = { namespace = "cloudflare", audience = "vault" }
   dex               = { namespace = "dex", audience = "vault" }
   longhorn          = { namespace = "longhorn-system", audience = "vault" }

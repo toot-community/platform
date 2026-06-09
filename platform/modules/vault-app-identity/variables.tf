@@ -35,3 +35,9 @@ variable "token_ttl" {
   type        = number
   default     = 3600
 }
+
+variable "secret_paths" {
+  description = "Vault KV v2 secret paths this identity can read, relative to the mount. Defaults to all secrets under the app prefix."
+  type        = list(string)
+  default     = null
+}

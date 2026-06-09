@@ -101,6 +101,7 @@ variable "vault_apps" {
     audience        = optional(string)
     service_account = optional(string, "default")
     token_ttl       = optional(number, 3600)
+    secret_paths    = optional(list(string))
   }))
 }
 
