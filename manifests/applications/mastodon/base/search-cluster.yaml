@@ -9,7 +9,7 @@ spec:
       selfSignedCertificate:
         disabled: true
   nodeSets:
-    - name: default
+    - name: local
       count: 3
       volumeClaimTemplates:
         - metadata:
@@ -17,7 +17,7 @@ spec:
           spec:
             accessModes:
               - ReadWriteOnce
-            storageClassName: longhorn-elastic-volumes
+            storageClassName: local-path
             resources:
               requests:
                 storage: 40Gi
