@@ -18,6 +18,20 @@ locals {
     var.enable_dual_stack_cluster_network ? [var.service_cidr_v6] : [],
   )
 
+  controlplane_kubelet_node_ip_valid_subnets = {
+    for node_name, server in hcloud_server.controlplane : node_name => [
+      "${server.ipv4_address}/32",
+      "${cidrhost(hcloud_primary_ip.controlplane_ipv6[node_name].ip_network, 1)}/128",
+    ]
+  }
+
+  metal_worker_kubelet_node_ip_valid_subnets = {
+    for node_name, node in var.metal_nodes : node_name => [
+      "${regex("^([^/]+)", node.public_ipv4_address)[0]}/32",
+      "${regex("^([^/]+)", node.public_ipv6_address)[0]}/128",
+    ]
+  }
+
   # Firewall rules may be safely staged before Talos/Kubernetes dual-stack is
   # enabled, so include the IPv6 Pod CIDR as soon as it is chosen.
   firewall_pod_cidrs = compact([
