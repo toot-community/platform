@@ -10,17 +10,25 @@ set -euo pipefail
 #   NODES                 space/comma separated list if not passed as args
 #   FACTORY_BASE          base URL for talos factory (default: https://factory.talos.dev)
 #   UPGRADE_TIMEOUT       timeout for talosctl upgrade (default: 30m)
-#   NODE_READY_TIMEOUT_SECONDS  timeout waiting for node ready/version (default: 3600)
+#   NODE_READY_TIMEOUT_SECONDS  legacy fallback for Talos API and Kubernetes Ready waits (default: 3600)
+#   TALOS_API_TIMEOUT_SECONDS   timeout waiting for Talos API after reboot (default: NODE_READY_TIMEOUT_SECONDS)
+#   KUBE_READY_TIMEOUT_SECONDS  timeout waiting for Kubernetes Ready/version (default: NODE_READY_TIMEOUT_SECONDS)
 #   LONGHORN_TIMEOUT_SECONDS    timeout waiting for Longhorn volumes (default: 3600)
 #   CNPG_TIMEOUT_SECONDS        timeout waiting for CNPG clusters (default: 3600)
+#   DRAIN_TIMEOUT               timeout passed to talosctl upgrade --drain-timeout (default: 30m)
 #   CHECK_INTERVAL_SECONDS      poll interval (default: 10)
+#   PRESERVE_NODE_ORDER         keep input node order instead of sorting by CNPG primary count (default: false)
 
 UPGRADE_TIMEOUT="${UPGRADE_TIMEOUT:-30m}"
 NODE_READY_TIMEOUT_SECONDS="${NODE_READY_TIMEOUT_SECONDS:-3600}"
+TALOS_API_TIMEOUT_SECONDS="${TALOS_API_TIMEOUT_SECONDS:-${NODE_READY_TIMEOUT_SECONDS}}"
+KUBE_READY_TIMEOUT_SECONDS="${KUBE_READY_TIMEOUT_SECONDS:-${NODE_READY_TIMEOUT_SECONDS}}"
 LONGHORN_TIMEOUT_SECONDS="${LONGHORN_TIMEOUT_SECONDS:-3600}"
 CNPG_TIMEOUT_SECONDS="${CNPG_TIMEOUT_SECONDS:-3600}"
+DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-30m}"
 CHECK_INTERVAL_SECONDS="${CHECK_INTERVAL_SECONDS:-10}"
 FACTORY_BASE="${FACTORY_BASE:-https://factory.talos.dev}"
+PRESERVE_NODE_ORDER="${PRESERVE_NODE_ORDER:-false}"
 
 log() {
   local level="$1"; shift
@@ -46,10 +54,14 @@ Environment:
   NODES                           space/comma separated node names (fallback to args)
   FACTORY_BASE                    base URL for talos factory (default: https://factory.talos.dev)
   UPGRADE_TIMEOUT                 timeout passed to talosctl upgrade (default: 30m)
-  NODE_READY_TIMEOUT_SECONDS      timeout waiting for kube Ready + version (default: 3600)
+  NODE_READY_TIMEOUT_SECONDS      legacy fallback for Talos API and Kubernetes Ready waits (default: 3600)
+  TALOS_API_TIMEOUT_SECONDS       timeout waiting for Talos API after reboot (default: NODE_READY_TIMEOUT_SECONDS)
+  KUBE_READY_TIMEOUT_SECONDS      timeout waiting for Kubernetes Ready + version (default: NODE_READY_TIMEOUT_SECONDS)
   LONGHORN_TIMEOUT_SECONDS        timeout waiting for Longhorn health (default: 3600)
   CNPG_TIMEOUT_SECONDS            timeout waiting for all CNPG clusters (default: 3600)
+  DRAIN_TIMEOUT                   timeout passed to talosctl upgrade --drain-timeout (default: 30m)
   CHECK_INTERVAL_SECONDS          polling interval (default: 10)
+  PRESERVE_NODE_ORDER             keep input node order instead of sorting by CNPG primary count (default: false)
 
 Flags:
   --yes                perform the upgrade (default is dry-run)
@@ -60,6 +72,17 @@ USAGE
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || fatal "Missing required command: $1"
+}
+
+is_true() {
+  case "${1:-}" in
+    1|true|TRUE|yes|YES|y|Y)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
 }
 
 # Resolve arguments and inputs
@@ -258,22 +281,140 @@ node_ready_and_version() {
   return 1
 }
 
-longhorn_volumes_healthy() {
-  local vols_json
+cnpg_primary_placements() {
+  local clusters_json pods_json
+  if ! clusters_json=$(kubectl get clusters.postgresql.cnpg.io -A -o json 2>/dev/null); then
+    echo "Unable to query CNPG clusters" >&2
+    return 1
+  fi
+  if ! pods_json=$(kubectl get pods -A -l cnpg.io/podRole=instance -o json 2>/dev/null); then
+    echo "Unable to query CNPG instance pods" >&2
+    return 1
+  fi
+
+  jq -n -r --argjson clusters "${clusters_json}" --argjson pods "${pods_json}" '
+    ($pods.items
+      | map({
+          key: "\(.metadata.namespace)/\(.metadata.name)",
+          value: {
+            node: (.spec.nodeName // "unknown"),
+            role: (.metadata.labels["cnpg.io/instanceRole"] // ""),
+            phase: (.status.phase // "")
+          }
+        })
+      | from_entries) as $podByName |
+    $clusters.items[]? |
+    .metadata.namespace as $namespace |
+    .metadata.name as $cluster |
+    (.spec.instances // 0) as $instances |
+    (.status.readyInstances // 0) as $readyInstances |
+    (.status.phase // "") as $phase |
+    (.status.currentPrimary // "") as $currentPrimary |
+    (.status.targetPrimary // "") as $targetPrimary |
+    (.status.timelineID // "") as $timelineID |
+    ($podByName["\($namespace)/\($currentPrimary)"] // {}) as $primaryPod |
+    "\($primaryPod.node // "unknown")\t\($namespace)/\($cluster)\t\($currentPrimary)\t\($targetPrimary)\t\($readyInstances)/\($instances)\t\($phase)\t\($timelineID)"
+  '
+}
+
+local_path_pvc_placements() {
+  local pv_json
+  if ! pv_json=$(kubectl get pv -o json 2>/dev/null); then
+    echo "Unable to query persistent volumes" >&2
+    return 1
+  fi
+
+  jq -r '
+    .items[]? |
+    select(.spec.storageClassName == "local-path") |
+    (.spec.claimRef.namespace // "") as $namespace |
+    (.spec.claimRef.name // "") as $claim |
+    ([
+      .spec.nodeAffinity.required.nodeSelectorTerms[]?.matchExpressions[]? |
+      select(.key == "kubernetes.io/hostname") |
+      .values[]?
+    ][0] // "unknown") as $node |
+    "\($node)\t\($namespace)/\($claim)\t\(.metadata.name)"
+  ' <<<"${pv_json}"
+}
+
+longhorn_volume_summary() {
+  local vols_json pvc_json
   if ! vols_json=$(kubectl -n longhorn-system get volumes.longhorn.io -o json 2>/dev/null); then
     echo "Unable to query Longhorn volumes" >&2
     return 1
   fi
+  if ! pvc_json=$(kubectl get pvc -A -o json 2>/dev/null); then
+    echo "Unable to query PVCs" >&2
+    return 1
+  fi
+
+  jq -n -r --argjson vols "${vols_json}" --argjson pvcs "${pvc_json}" '
+    ($pvcs.items
+      | map({
+          key: "\(.metadata.namespace)/\(.metadata.name)",
+          value: (.spec.storageClassName // "unknown")
+        })
+      | from_entries) as $storageClassByPVC |
+    [
+      $vols.items[]? |
+      (.status.kubernetesStatus.namespace // "") as $namespace |
+      (.status.kubernetesStatus.pvcName // "") as $pvc |
+      {
+        owner: (.status.ownerID // .spec.nodeID // "unknown"),
+        storageClass: ($storageClassByPVC["\($namespace)/\($pvc)"] // "unknown")
+      }
+    ] as $volumes |
+    if ($volumes | length) == 0 then
+      "none\tunknown\t0"
+    else
+      $volumes
+      | sort_by([.owner, .storageClass])
+      | group_by([.owner, .storageClass])[]
+      | "\(.[0].owner)\t\(.[0].storageClass)\t\(length)"
+    end
+  '
+}
+
+longhorn_volumes_healthy() {
+  local vols_json pvc_json
+  if ! vols_json=$(kubectl -n longhorn-system get volumes.longhorn.io -o json 2>/dev/null); then
+    echo "Unable to query Longhorn volumes" >&2
+    return 1
+  fi
+  if ! pvc_json=$(kubectl get pvc -A -o json 2>/dev/null); then
+    echo "Unable to query PVCs" >&2
+    return 1
+  fi
+
+  local total
+  total=$(jq -r '.items | length' <<<"${vols_json}")
+
   local unhealthy
-  unhealthy=$(jq -r '.items[]? |
-    {name: .metadata.name, robustness: (.status.robustness // ""), state: (.status.state // "")} |
-    select((.robustness|ascii_downcase) != "healthy") |
-    "\(.name): robustness=\(.robustness), state=\(.state)"' <<<"${vols_json}")
+  unhealthy=$(jq -n -r --argjson vols "${vols_json}" --argjson pvcs "${pvc_json}" '
+    ($pvcs.items
+      | map({
+          key: "\(.metadata.namespace)/\(.metadata.name)",
+          value: (.spec.storageClassName // "unknown")
+        })
+      | from_entries) as $storageClassByPVC |
+    $vols.items[]? |
+    (.status.kubernetesStatus.namespace // "") as $namespace |
+    (.status.kubernetesStatus.pvcName // "") as $pvc |
+    (.status.robustness // "") as $robustness |
+    ([.status.conditions[]? | select(.type == "Scheduled") | .status][0] // "") as $scheduled |
+    select((($robustness | ascii_downcase) != "healthy") or ($scheduled != "True")) |
+    ([.status.kubernetesStatus.workloadsStatus[]? |
+      "\(.workloadType)/\(.workloadName) pod=\(.podName) status=\(.podStatus)"
+    ] | join(", ")) as $workloads |
+    "\(.metadata.name): namespace=\($namespace), pvc=\($pvc), storageClass=\($storageClassByPVC["\($namespace)/\($pvc)"] // "unknown"), workload=\($workloads // "unknown"), robustness=\($robustness), state=\(.status.state // ""), scheduled=\($scheduled), owner=\(.status.ownerID // "unknown"), currentNode=\(.status.currentNodeID // "unknown"), desiredNode=\(.spec.nodeID // "unknown"), replicas=\(.spec.numberOfReplicas // "unknown"), frontend=\(.spec.frontend // "unknown"), frontendDisabled=\(.spec.disableFrontend // "unknown")"
+  ')
   if [[ -n "${unhealthy}" ]]; then
     echo "Longhorn volumes not healthy:"
     echo "${unhealthy}"
     return 1
   fi
+  echo "Longhorn volumes healthy: ${total} volumes"
   return 0
 }
 
@@ -328,6 +469,162 @@ cnpg_clusters_healthy() {
   return 0
 }
 
+order_nodes_by_cnpg_primary_count() {
+  if is_true "${PRESERVE_NODE_ORDER}"; then
+    log "INFO" "Preserving requested node order"
+    return 0
+  fi
+
+  local placements ordered
+  if ! placements=$(cnpg_primary_placements); then
+    fatal "Unable to compute CNPG primary placement for role-aware node ordering"
+  fi
+
+  ordered=$(
+    for idx in "${!NODE_NAMES[@]}"; do
+      local node count
+      node="${NODE_NAMES[$idx]}"
+      count=$(awk -F '\t' -v node="${node}" '$1 == node {count++} END {print count + 0}' <<<"${placements}")
+      printf '%s\t%s\t%s\n' "${count}" "${idx}" "${node}"
+    done | sort -n -k1,1 -n -k2,2 | cut -f3
+  )
+
+  mapfile -t NODE_NAMES <<<"${ordered}"
+  log "INFO" "Role-aware node order: ${NODE_NAMES[*]}"
+}
+
+choose_next_node_by_cnpg_primary_count() {
+  local nodes=("$@")
+  if ((${#nodes[@]} == 0)); then
+    fatal "choose_next_node_by_cnpg_primary_count: no nodes provided"
+  fi
+
+  if is_true "${PRESERVE_NODE_ORDER}"; then
+    printf '%s\n' "${nodes[0]}"
+    return 0
+  fi
+
+  local placements ordered
+  if ! placements=$(cnpg_primary_placements); then
+    fatal "Unable to compute CNPG primary placement for next-node selection"
+  fi
+
+  ordered=$(
+    for idx in "${!nodes[@]}"; do
+      local node count
+      node="${nodes[$idx]}"
+      count=$(awk -F '\t' -v node="${node}" '$1 == node {count++} END {print count + 0}' <<<"${placements}")
+      printf '%s\t%s\t%s\n' "${count}" "${idx}" "${node}"
+    done | sort -n -k1,1 -n -k2,2 | cut -f3 | head -n1
+  )
+
+  printf '%s\n' "${ordered}"
+}
+
+ensure_node_schedulable() {
+  local node_name="$1"
+  local context="$2"
+
+  local node_json unschedulable
+  if ! node_json=$(kubectl get node "${node_name}" -o json 2>/dev/null); then
+    echo "Unable to fetch node ${node_name} from Kubernetes" >&2
+    return 1
+  fi
+  unschedulable=$(jq -r '.spec.unschedulable // false' <<<"${node_json}")
+  if [[ "${unschedulable}" == "true" ]]; then
+    log "ERROR" "${node_name} is cordoned ${context}"
+    return 1
+  fi
+
+  log "INFO" "${node_name} is schedulable ${context}"
+  return 0
+}
+
+assert_all_target_nodes_schedulable() {
+  local node failed
+  failed=false
+
+  for node in "${NODE_NAMES[@]}"; do
+    if ! ensure_node_schedulable "${node}" "before starting the upgrade run"; then
+      failed=true
+    fi
+  done
+
+  if [[ "${failed}" == "true" ]]; then
+    fatal "One or more target nodes are already cordoned; refusing to start so this script does not clear external maintenance state"
+  fi
+}
+
+print_upgrade_plan() {
+  local nodes_json placements local_pvcs longhorn_summary
+  if ! nodes_json=$(kubectl get nodes -o json 2>/dev/null); then
+    fatal "Unable to query nodes for upgrade plan"
+  fi
+  if ! placements=$(cnpg_primary_placements); then
+    fatal "Unable to query CNPG primary placement for upgrade plan"
+  fi
+  if ! local_pvcs=$(local_path_pvc_placements); then
+    fatal "Unable to query local-path PVC placement for upgrade plan"
+  fi
+  if ! longhorn_summary=$(longhorn_volume_summary); then
+    fatal "Unable to query Longhorn volume summary for upgrade plan"
+  fi
+
+  log "INFO" "Upgrade plan"
+  log "INFO" "Target Talos version: ${TARGET_VERSION}"
+  log "INFO" "Dry-run mode: ${DRY_RUN}"
+  log "INFO" "Drain mode: talosctl upgrade drains the Kubernetes node before reboot"
+  if ! is_true "${PRESERVE_NODE_ORDER}"; then
+    log "INFO" "Node order is recalculated from current CNPG primary placement between upgrades"
+  fi
+  log "INFO" "Node order:"
+
+  for idx in "${!NODE_NAMES[@]}"; do
+    local node node_info primary_count primary_list local_count longhorn_count
+    node="${NODE_NAMES[$idx]}"
+    node_info=$(jq -r --arg node "${node}" '
+      .items[]? |
+      select(.metadata.name == $node) |
+      (.status.addresses // []) as $addresses |
+      ([.status.conditions[]? | select(.type == "Ready") | .status][0] // "unknown") as $ready |
+      ([ $addresses[]? | select(.type == "InternalIP") | .address ][0] // "unknown") as $ip |
+      "\($ip)\t\(.status.nodeInfo.osImage // "unknown")\tReady=\($ready)\tSchedulable=\((.spec.unschedulable // false) | not)"
+    ' <<<"${nodes_json}")
+    if [[ -z "${node_info}" ]]; then
+      node_info="unknown	unknown	Ready=unknown	Schedulable=unknown"
+    fi
+
+    primary_count=$(awk -F '\t' -v node="${node}" '$1 == node {count++} END {print count + 0}' <<<"${placements}")
+    primary_list=$(awk -F '\t' -v node="${node}" '$1 == node {printf "%s primary=%s; ", $2, $3}' <<<"${placements}")
+    [[ -z "${primary_list}" ]] && primary_list="none"
+    local_count=$(awk -F '\t' -v node="${node}" '$1 == node {count++} END {print count + 0}' <<<"${local_pvcs}")
+    longhorn_count=$(awk -F '\t' -v node="${node}" '$1 == node {count += $3} END {print count + 0}' <<<"${longhorn_summary}")
+
+    log "INFO" "  $((idx + 1)). ${node}: ${node_info}; cnpgPrimaries=${primary_count} (${primary_list}); localPathPVCs=${local_count}; longhornVolumes=${longhorn_count}"
+  done
+
+  log "INFO" "CNPG primary placement:"
+  if [[ -n "${placements}" ]]; then
+    awk -F '\t' '{printf "  - node=%s cluster=%s primary=%s target=%s ready=%s phase=%s timeline=%s\n", $1, $2, $3, $4, $5, $6, $7}' <<<"${placements}"
+  else
+    log "INFO" "  none"
+  fi
+
+  log "INFO" "local-path PVC placement:"
+  if [[ -n "${local_pvcs}" ]]; then
+    awk -F '\t' '{printf "  - node=%s claim=%s pv=%s\n", $1, $2, $3}' <<<"${local_pvcs}"
+  else
+    log "INFO" "  none"
+  fi
+
+  log "INFO" "Longhorn volume counts by owner node/storage class:"
+  if [[ -n "${longhorn_summary}" ]]; then
+    awk -F '\t' '{printf "  - owner=%s storageClass=%s volumes=%s\n", $1, $2, $3}' <<<"${longhorn_summary}"
+  else
+    log "INFO" "  none"
+  fi
+}
+
 upgrade_node() {
   local node_name="$1"
 
@@ -344,6 +641,21 @@ upgrade_node() {
     fatal "No IP found for node ${node_name}"
   fi
 
+  local initially_unschedulable
+  initially_unschedulable=$(jq -r '.spec.unschedulable // false' <<<"${node_json}")
+  if [[ "${initially_unschedulable}" == "true" ]]; then
+    fatal "${node_name} is already cordoned before the upgrade starts; refusing to continue so this script does not clear external maintenance state"
+  fi
+
+  local current_version
+  current_version=$(extract_version_number "$(jq -r '.status.nodeInfo.osImage // ""' <<<"${node_json}")")
+  if [[ -n "${current_version}" && "${EVEN_IF_NEWER}" != "true" ]] && version_ge "${current_version}" "${TARGET_VERSION_NUM}"; then
+    log "INFO" "Skipping ${node_name}: current version ${current_version} >= target ${TARGET_VERSION_NUM} (use --even-if-newer to force)"
+    return 0
+  fi
+
+  log "INFO" "Node ${node_name} IP: ${node_ip}"
+
   schematic_id=$(extract_schematic_id "${node_json}") || fatal "Failed to extract schematic id for ${node_name}"
   if [[ -z "${schematic_id}" ]]; then
     fatal "No schematic id found for node ${node_name}"
@@ -355,33 +667,41 @@ upgrade_node() {
     fatal "Failed to resolve installer image for ${node_name}"
   fi
 
-  local current_version
-  current_version=$(extract_version_number "$(jq -r '.status.nodeInfo.osImage // ""' <<<"${node_json}")")
-  if [[ -n "${current_version}" && "${EVEN_IF_NEWER}" != "true" ]] && version_ge "${current_version}" "${TARGET_VERSION_NUM}"; then
-    log "INFO" "Skipping ${node_name}: current version ${current_version} >= target ${TARGET_VERSION_NUM} (use --even-if-newer to force)"
-    return 0
-  fi
-
-  log "INFO" "Node ${node_name} IP: ${node_ip}"
   log "INFO" "Schematic ID: ${schematic_id}"
   log "INFO" "Factory URL: ${factory_url}"
   log "INFO" "Installer image: ${installer_image}"
 
+  log "INFO" "Waiting for Longhorn volumes to be healthy before upgrading ${node_name}"
+  wait_for_condition "Longhorn volumes healthy before ${node_name}" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy
+
   log "INFO" "Waiting for all CNPG clusters to be healthy before upgrading ${node_name}"
   wait_for_condition "CNPG clusters healthy before ${node_name}" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_clusters_healthy
 
+  ensure_node_schedulable "${node_name}" "immediately before talosctl upgrade" || fatal "${node_name} is not schedulable immediately before talosctl upgrade; refusing to continue"
+
   log "INFO" "Running talosctl upgrade on ${node_name}"
   if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT}"
+    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=true --drain-timeout ${DRAIN_TIMEOUT}"
+    log "INFO" "[dry-run] Skipping Talos upgrade and post-upgrade waits for ${node_name}"
+    return 0
   else
-    talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}"
+    if ! talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=true --drain-timeout "${DRAIN_TIMEOUT}"; then
+      log "ERROR" "Talos upgrade failed for ${node_name}"
+      return 1
+    fi
   fi
 
   log "INFO" "Waiting for Talos API on ${node_name}"
-  wait_for_condition "Talos API for ${node_name}" "${NODE_READY_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" talos_api_ready "${node_ip}"
+  if ! wait_for_condition "Talos API for ${node_name}" "${TALOS_API_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" talos_api_ready "${node_ip}"; then
+    log "ERROR" "Leaving ${node_name} cordoned because Talos API did not recover in time"
+    return 1
+  fi
 
   log "INFO" "Waiting for Kubernetes Ready and version ${TARGET_VERSION} on ${node_name}"
-  wait_for_condition "Kubernetes Ready + version on ${node_name}" "${NODE_READY_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" node_ready_and_version "${node_name}" "${TARGET_VERSION}"
+  if ! wait_for_condition "Kubernetes Ready + version on ${node_name}" "${KUBE_READY_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" node_ready_and_version "${node_name}" "${TARGET_VERSION}"; then
+    log "ERROR" "Leaving ${node_name} cordoned because Kubernetes Ready/version did not recover in time"
+    return 1
+  fi
 
   log "INFO" "Waiting for Longhorn volumes to be healthy before proceeding"
   wait_for_condition "Longhorn volumes healthy" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy
@@ -396,12 +716,34 @@ if ((${#NODE_NAMES[@]} == 0)); then
   discover_nodes
 fi
 
+order_nodes_by_cnpg_primary_count
+
 log "INFO" "Target version: ${TARGET_VERSION}"
 log "INFO" "Mode: $([[ "${DRY_RUN}" == "true" ]] && echo "dry-run" || echo "apply")"
 log "INFO" "Nodes: ${NODE_NAMES[*]}"
 
-for node in "${NODE_NAMES[@]}"; do
+print_upgrade_plan
+assert_all_target_nodes_schedulable
+
+remaining_nodes=("${NODE_NAMES[@]}")
+while ((${#remaining_nodes[@]} > 0)); do
+  node=$(choose_next_node_by_cnpg_primary_count "${remaining_nodes[@]}")
+  if ! is_true "${PRESERVE_NODE_ORDER}"; then
+    log "INFO" "Selected next node from current CNPG primary placement: ${node}"
+  fi
+
   upgrade_node "${node}"
+
+  next_remaining=()
+  removed=false
+  for candidate in "${remaining_nodes[@]}"; do
+    if [[ "${candidate}" == "${node}" && "${removed}" == "false" ]]; then
+      removed=true
+      continue
+    fi
+    next_remaining+=("${candidate}")
+  done
+  remaining_nodes=("${next_remaining[@]}")
 done
 
 log "INFO" "All nodes upgraded successfully"
