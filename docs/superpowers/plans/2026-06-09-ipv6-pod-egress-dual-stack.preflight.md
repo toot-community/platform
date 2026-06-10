@@ -216,6 +216,352 @@ HostNetwork/hostPort inventory:
 
 This reinforces that Talos firewalling must be treated as part of the IPv6 rollout even if there are no public Kubernetes Services today.
 
+## Part 3 Talos firewall IPv6 canary: tc-prod-wk-yuka
+
+Date: 2026-06-10
+
+Scope:
+
+- Stage only the Talos pod-to-host firewall allowlist for the selected IPv6 Pod CIDR.
+- Do not enable Talos/Kubernetes dual-stack cluster networking.
+- Do not enable Cilium IPv6.
+- Apply one node only, then hold and check health.
+
+Repository configuration used for this canary:
+
+```hcl
+# platform/terraform.auto.tfvars
+pod_cidr_v6 = "fdf1:6270:c3dd:1000::/56"
+```
+
+`service_cidr_v6` remains unset in `terraform.auto.tfvars`, and `enable_dual_stack_cluster_network` remains at the default `false`. That means this change renders into the firewall-only CIDR list but does not render IPv6 PodCIDR or ServiceCIDR values into Talos `cluster.network`.
+
+Official documentation checked before applying:
+
+- Talos v1.13 MachineConfig reference says dual-stack kubelet node IP selection should use `machine.kubelet.nodeIP.validSubnets`, with one IPv4 and one IPv6 subnet when dual-stack is enabled.
+- Talos v1.13 KubeSpan documentation says KubeSpan assigns each node an address from a cluster-specific IPv6 ULA prefix, and that `advertiseKubernetesNetworks` defaults to `false`.
+- Talos v1.13 ingress firewall documentation warns that block-mode ingress firewall can block encapsulated CNI traffic unless explicitly allowed, and recommends `--mode=try` for risky firewall changes.
+- Kubernetes dual-stack documentation says kube-controller-manager uses `--cluster-cidr=<IPv4>,<IPv6>` and defaults node CIDR masks to `/24` for IPv4 and `/64` for IPv6.
+- Cilium Kubernetes IPAM documentation says Cilium waits for PodCIDRs from Kubernetes for each enabled address family, and `k8s-require-ipv6-pod-cidr` controls waiting for IPv6 PodCIDR availability.
+- RFC 4193 defines IPv6 ULA space under `fc00::/7`; locally assigned ULA prefixes use `fd`.
+
+Sources:
+
+- https://docs.siderolabs.com/talos/v1.13/reference/configuration/v1alpha1/config
+- https://docs.siderolabs.com/talos/v1.13/networking/kubespan
+- https://docs.siderolabs.com/talos/v1.13/networking/ingress-firewall
+- https://kubernetes.io/docs/concepts/services-networking/dual-stack/
+- https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+- https://docs.cilium.io/en/stable/network/concepts/ipam/kubernetes/
+- https://www.rfc-editor.org/rfc/rfc4193.html
+
+CIDR validation:
+
+```text
+candidate_pod fdf1:6270:c3dd:1000::/56
+planned_service fdf1:6270:c3dd:96::/112
+pod_service_overlap False
+node_/64_capacity_from_/56 256
+within_fd00_8 True
+within_site_/48 True True
+candidate_live_conflicts 0
+```
+
+Live KubeSpan ULA observed before the canary:
+
+```text
+fda4:9bd4:6b1:9f02::/64
+```
+
+The selected Pod CIDR is inside `fdf1:6270:c3dd::/48`, does not overlap the planned Service CIDR, does not overlap the live KubeSpan ULA, and supplies 256 default Kubernetes IPv6 node `/64`s from the chosen `/56`.
+
+Canary node selection:
+
+```text
+7  tc-prod-cp-yukagir
+8  tc-prod-cp-adams
+8  tc-prod-cp-jarkov
+37 tc-prod-wk-yuka
+77 tc-prod-wk-lyuba
+85 tc-prod-wk-dima
+```
+
+`tc-prod-wk-yuka` was selected because it had the lowest running pod count among workers.
+
+Targeted plan command:
+
+```bash
+source .envrc
+tofu -chdir=platform plan \
+  -target='talos_machine_configuration_apply.metal_worker["yuka"]' \
+  -out=/private/tmp/tc-ipv6-dualstack-preflight/part3-yuka.tfplan
+```
+
+Targeted plan result:
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Only reviewed functional diff:
+
+```diff
+ingress:
+  - subnet: 10.244.0.0/16
++ - subnet: fdf1:6270:c3dd:1000::/56
+```
+
+Targeted apply command:
+
+```bash
+source .envrc
+tofu -chdir=platform apply /private/tmp/tc-ipv6-dualstack-preflight/part3-yuka.tfplan
+```
+
+Targeted apply result:
+
+```text
+talos_machine_configuration_apply.metal_worker["yuka"]: Modifying...
+talos_machine_configuration_apply.metal_worker["yuka"]: Modifications complete after 0s [id=machine_configuration_apply]
+
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+Talos firewall verification on `136.243.1.98` after apply:
+
+```text
+metadata.id: ingress
+policy: drop
+matchSourceAddress.includeSubnets:
+  - 10.244.0.0/16
+  - fdf1:6270:c3dd:1000::/56
+matchLayer4.protocol: tcp
+matchDestinationPort.ranges:
+  - 4240
+  - 4244
+  - 9100
+  - 10250
+  - 10257
+  - 10259
+verdict: accept
+```
+
+The same source subnet and destination port set appeared in the `prerouting` chain's new-connection allow rule.
+
+Immediate Kubernetes check after apply:
+
+```text
+tc-prod-cp-adams     Ready
+tc-prod-cp-jarkov    Ready
+tc-prod-cp-yukagir   Ready
+tc-prod-wk-dima      Ready
+tc-prod-wk-lyuba     Ready
+tc-prod-wk-yuka      Ready
+```
+
+All non-job pods on `tc-prod-wk-yuka` were Running after apply. The only non-Running rows in the full yuka pod listing were completed `nextcloud` CronJob pods.
+
+Talos health command after apply:
+
+```bash
+talosctl health -n 91.99.223.181 \
+  --control-plane-nodes 91.99.223.181,116.202.108.178,49.13.141.55 \
+  --worker-nodes 5.9.13.35,148.251.81.14,136.243.1.98 \
+  --endpoints 91.99.223.181,116.202.108.178,49.13.141.55
+```
+
+Talos health result after apply:
+
+```text
+waiting for etcd to be healthy: OK
+waiting for etcd members to be consistent across nodes: OK
+waiting for etcd members to be control plane nodes: OK
+waiting for apid to be ready: OK
+waiting for all nodes memory sizes: OK
+waiting for all nodes disk sizes: OK
+waiting for no diagnostics: OK
+waiting for kubelet to be healthy: OK
+waiting for all nodes to finish boot sequence: OK
+waiting for all k8s nodes to report: OK
+waiting for all control plane static pods to be running: OK
+waiting for all control plane components to be ready: OK
+waiting for all k8s nodes to report schedulable: OK
+```
+
+Talos service check on `tc-prod-wk-yuka`:
+
+```text
+apid         running=true healthy=true  health_unknown=false
+auditd       running=true healthy=true  health_unknown=false
+containerd   running=true healthy=true  health_unknown=false
+cri          running=true healthy=true  health_unknown=false
+dashboard    running=true healthy=false health_unknown=true
+ext-iscsid   running=true healthy=false health_unknown=true
+kubelet      running=true healthy=true  health_unknown=false
+machined     running=true healthy=true  health_unknown=false
+syslogd      running=true healthy=true  health_unknown=false
+udevd        running=true healthy=true  health_unknown=false
+```
+
+The `dashboard` and `ext-iscsid` health-unknown rows are not a canary regression; the same rows were present on untouched workers `tc-prod-wk-lyuba` and `tc-prod-wk-dima`.
+
+Hold check:
+
+```bash
+sleep 60
+kubectl get node tc-prod-wk-yuka -o wide
+kubectl get pods -A --field-selector spec.nodeName=tc-prod-wk-yuka,status.phase!=Running,status.phase!=Succeeded -o wide
+kubectl get events -A --field-selector involvedObject.kind=Node,involvedObject.name=tc-prod-wk-yuka --sort-by=.lastTimestamp
+```
+
+Hold check result:
+
+```text
+tc-prod-wk-yuka Ready
+No non-Running/non-Succeeded pods on tc-prod-wk-yuka.
+No node-level Kubernetes events for tc-prod-wk-yuka.
+```
+
+Full OpenTofu plan after the canary:
+
+```bash
+source .envrc
+tofu -chdir=platform plan
+```
+
+Result:
+
+```text
+Plan: 0 to add, 5 to change, 0 to destroy.
+```
+
+Remaining planned resources:
+
+```text
+talos_machine_configuration_apply.controlplane["adams"]
+talos_machine_configuration_apply.controlplane["jarkov"]
+talos_machine_configuration_apply.controlplane["yukagir"]
+talos_machine_configuration_apply.metal_worker["dima"]
+talos_machine_configuration_apply.metal_worker["lyuba"]
+```
+
+All remaining diffs are the same reviewed `pod-to-host-tcp` addition of `fdf1:6270:c3dd:1000::/56`.
+
+## Part 3 remaining-node rollout
+
+Date: 2026-06-10
+
+After the `tc-prod-wk-yuka` canary stayed healthy, the same firewall-only change was applied to the five remaining nodes one node at a time.
+
+Per-node command pattern:
+
+```bash
+source .envrc
+tofu -chdir=platform plan -target='<resource address>' -out=/private/tmp/tc-ipv6-dualstack-preflight/part3-<node>.tfplan
+tofu -chdir=platform apply /private/tmp/tc-ipv6-dualstack-preflight/part3-<node>.tfplan
+```
+
+Every targeted plan showed:
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Every targeted plan's reviewed functional diff was the same `pod-to-host-tcp` ingress addition:
+
+```diff
+ingress:
+  - subnet: 10.244.0.0/16
++ - subnet: fdf1:6270:c3dd:1000::/56
+```
+
+Applied resources and saved plan files:
+
+```text
+talos_machine_configuration_apply.controlplane["adams"]     /private/tmp/tc-ipv6-dualstack-preflight/part3-adams.tfplan
+talos_machine_configuration_apply.controlplane["jarkov"]    /private/tmp/tc-ipv6-dualstack-preflight/part3-jarkov.tfplan
+talos_machine_configuration_apply.controlplane["yukagir"]   /private/tmp/tc-ipv6-dualstack-preflight/part3-yukagir.tfplan
+talos_machine_configuration_apply.metal_worker["dima"]      /private/tmp/tc-ipv6-dualstack-preflight/part3-dima.tfplan
+talos_machine_configuration_apply.metal_worker["lyuba"]     /private/tmp/tc-ipv6-dualstack-preflight/part3-lyuba.tfplan
+```
+
+Every targeted apply completed with:
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+Per-node verification after each apply:
+
+```text
+tc-prod-cp-adams    firewall CIDR rendered in ingress and prerouting; node Ready; Talos health OK; hold OK; no node events.
+tc-prod-cp-jarkov   firewall CIDR rendered in ingress and prerouting; node Ready; Talos health OK; hold OK; no node events.
+tc-prod-cp-yukagir  firewall CIDR rendered in ingress and prerouting; node Ready; Talos health OK; hold OK; no node events.
+tc-prod-wk-dima     firewall CIDR rendered in ingress and prerouting; node Ready; Talos health OK; hold OK; no node events.
+tc-prod-wk-lyuba    firewall CIDR rendered in ingress and prerouting; node Ready; Talos health OK; hold OK; no node events.
+```
+
+Historical failed/terminated pod rows appeared on `adams`, `dima`, and `lyuba` during the non-running pod checks. Their creation timestamps predated this rollout, so they were treated as retained historical pod objects rather than canary failures:
+
+```text
+adams: cilium-operator failed pods from 2026-05-21 and 2026-05-26.
+dima: retained failed pods from 2026-05-22 through 2026-06-08.
+lyuba: retained failed pods from 2026-05-22 through 2026-06-09T18:55:00Z.
+```
+
+Final all-node Talos firewall verification:
+
+```text
+adams   91.99.223.181    cidr_occurrences=6
+jarkov  116.202.108.178  cidr_occurrences=6
+yukagir 49.13.141.55     cidr_occurrences=6
+dima    5.9.13.35        cidr_occurrences=6
+lyuba   148.251.81.14    cidr_occurrences=6
+yuka    136.243.1.98     cidr_occurrences=6
+```
+
+Final OpenTofu verification:
+
+```bash
+source .envrc
+tofu -chdir=platform plan -detailed-exitcode
+```
+
+Result:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+Final Kubernetes node state:
+
+```text
+tc-prod-cp-adams     Ready    control-plane   v1.35.0   91.99.223.181
+tc-prod-cp-jarkov    Ready    control-plane   v1.35.0   116.202.108.178
+tc-prod-cp-yukagir   Ready    control-plane   v1.35.0   49.13.141.55
+tc-prod-wk-dima      Ready    worker          v1.35.0   5.9.13.35
+tc-prod-wk-lyuba     Ready    worker          v1.35.0   148.251.81.14
+tc-prod-wk-yuka      Ready    worker          v1.35.0   136.243.1.98
+```
+
+Final Talos health result:
+
+```text
+waiting for etcd to be healthy: OK
+waiting for etcd members to be consistent across nodes: OK
+waiting for etcd members to be control plane nodes: OK
+waiting for apid to be ready: OK
+waiting for all nodes memory sizes: OK
+waiting for all nodes disk sizes: OK
+waiting for no diagnostics: OK
+waiting for kubelet to be healthy: OK
+waiting for all nodes to finish boot sequence: OK
+waiting for all k8s nodes to report: OK
+waiting for all control plane static pods to be running: OK
+waiting for all control plane components to be ready: OK
+waiting for all k8s nodes to report schedulable: OK
+```
+
 ## Next gate
 
-Part 1 is proven no-op against live state when `.envrc` is loaded. The next step is Part 3: stage only Talos firewall IPv6 pod-to-host support by setting `pod_cidr_v6 = "fdf1:6270:c3dd:1000::/56"` while leaving `enable_dual_stack_cluster_network = false`, then run a new plan and apply node-by-node only after reviewing the Talos machine configuration diff.
+Part 3 is applied and healthy on all six nodes. The cluster still has IPv4-only Kubernetes PodCIDRs and Cilium IPv6 remains disabled; this was only the Talos pod-to-host firewall staging step. Do not start Part 4 or enable `enable_dual_stack_cluster_network` until the HCloud control-plane IPv6 approach is reviewed again with a saved plan and operator window.
