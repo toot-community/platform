@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Upgrades Talos nodes sequentially while waiting for node and Longhorn health.
+# Upgrades Talos nodes sequentially while waiting for node, Longhorn, and CNPG health.
 # Usage:
 #   TARGET_VERSION=<talosVersion> ./upgrade-talos.sh [--yes] [--even-if-newer] node1 node2
 #   ./upgrade-talos.sh [--yes] [--even-if-newer] <talosVersion> node1 node2
@@ -12,11 +12,13 @@ set -euo pipefail
 #   UPGRADE_TIMEOUT       timeout for talosctl upgrade (default: 30m)
 #   NODE_READY_TIMEOUT_SECONDS  timeout waiting for node ready/version (default: 3600)
 #   LONGHORN_TIMEOUT_SECONDS    timeout waiting for Longhorn volumes (default: 3600)
+#   CNPG_TIMEOUT_SECONDS        timeout waiting for CNPG clusters (default: 3600)
 #   CHECK_INTERVAL_SECONDS      poll interval (default: 10)
 
 UPGRADE_TIMEOUT="${UPGRADE_TIMEOUT:-30m}"
 NODE_READY_TIMEOUT_SECONDS="${NODE_READY_TIMEOUT_SECONDS:-3600}"
 LONGHORN_TIMEOUT_SECONDS="${LONGHORN_TIMEOUT_SECONDS:-3600}"
+CNPG_TIMEOUT_SECONDS="${CNPG_TIMEOUT_SECONDS:-3600}"
 CHECK_INTERVAL_SECONDS="${CHECK_INTERVAL_SECONDS:-10}"
 FACTORY_BASE="${FACTORY_BASE:-https://factory.talos.dev}"
 
@@ -46,6 +48,7 @@ Environment:
   UPGRADE_TIMEOUT                 timeout passed to talosctl upgrade (default: 30m)
   NODE_READY_TIMEOUT_SECONDS      timeout waiting for kube Ready + version (default: 3600)
   LONGHORN_TIMEOUT_SECONDS        timeout waiting for Longhorn health (default: 3600)
+  CNPG_TIMEOUT_SECONDS            timeout waiting for all CNPG clusters (default: 3600)
   CHECK_INTERVAL_SECONDS          polling interval (default: 10)
 
 Flags:
@@ -274,6 +277,57 @@ longhorn_volumes_healthy() {
   return 0
 }
 
+cnpg_clusters_healthy() {
+  local clusters_json
+  if ! clusters_json=$(kubectl get clusters.postgresql.cnpg.io -A -o json 2>/dev/null); then
+    echo "Unable to query CNPG clusters" >&2
+    return 1
+  fi
+
+  local count
+  count=$(jq -r '.items | length' <<<"${clusters_json}")
+  if ((count == 0)); then
+    echo "No CNPG clusters found"
+    return 0
+  fi
+
+  local unhealthy
+  unhealthy=$(jq -r '
+    .items[]? |
+    .metadata.namespace as $namespace |
+    .metadata.name as $name |
+    (.spec.instances // 0) as $instances |
+    (.status.readyInstances // 0) as $readyInstances |
+    (.status.phase // "") as $phase |
+    (.status.currentPrimary // "") as $currentPrimary |
+    (.status.targetPrimary // "") as $targetPrimary |
+    ([.status.conditions[]? | select(.type == "Ready") | .status][0] // "") as $readyCondition |
+    select(
+      ($instances == 0) or
+      ($readyInstances != $instances) or
+      ($readyCondition != "True") or
+      (($phase | ascii_downcase | contains("healthy")) | not) or
+      ($currentPrimary == "") or
+      ($targetPrimary == "") or
+      ($currentPrimary != $targetPrimary)
+    ) |
+    "\($namespace)/\($name): readyInstances=\($readyInstances)/\($instances), Ready=\($readyCondition), phase=\($phase), currentPrimary=\($currentPrimary), targetPrimary=\($targetPrimary)"
+  ' <<<"${clusters_json}")
+
+  if [[ -n "${unhealthy}" ]]; then
+    echo "CNPG clusters not healthy:"
+    echo "${unhealthy}"
+    return 1
+  fi
+
+  echo "CNPG clusters healthy:"
+  jq -r '
+    .items[]? |
+    "\(.metadata.namespace)/\(.metadata.name): readyInstances=\(.status.readyInstances // 0)/\(.spec.instances // 0), primary=\(.status.currentPrimary // "")"
+  ' <<<"${clusters_json}"
+  return 0
+}
+
 upgrade_node() {
   local node_name="$1"
 
@@ -313,11 +367,14 @@ upgrade_node() {
   log "INFO" "Factory URL: ${factory_url}"
   log "INFO" "Installer image: ${installer_image}"
 
+  log "INFO" "Waiting for all CNPG clusters to be healthy before upgrading ${node_name}"
+  wait_for_condition "CNPG clusters healthy before ${node_name}" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_clusters_healthy
+
   log "INFO" "Running talosctl upgrade on ${node_name}"
   if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=false"
+    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT}"
   else
-    talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=false
+    talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}"
   fi
 
   log "INFO" "Waiting for Talos API on ${node_name}"
@@ -328,6 +385,9 @@ upgrade_node() {
 
   log "INFO" "Waiting for Longhorn volumes to be healthy before proceeding"
   wait_for_condition "Longhorn volumes healthy" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy
+
+  log "INFO" "Waiting for all CNPG clusters to be healthy before proceeding"
+  wait_for_condition "CNPG clusters healthy" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_clusters_healthy
 
   log "INFO" "Completed upgrade for ${node_name}"
 }
