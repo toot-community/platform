@@ -53,22 +53,22 @@ Snapshot SHA1:
 
 ## OpenTofu plan status
 
-Command attempted:
+Command:
 
 ```bash
+source .envrc
 tofu -chdir=platform plan -detailed-exitcode -out=/private/tmp/tc-ipv6-dualstack-preflight/part1-live.tfplan
 ```
 
-Result: blocked before planning. The S3 backend credential session is expired.
+Result on 2026-06-10 from branch `codex/ipv6-pod-egress-dual-stack`: passed with exit code `0`.
 
-Error:
+OpenTofu output:
 
 ```text
-No valid credential sources found
-failed to refresh cached credentials, create oauth2 token: login session has expired, please reauthenticate
+No changes. Your infrastructure matches the configuration.
 ```
 
-This is the remaining gate before any OpenTofu apply. Reauthenticate the AWS/S3 backend credentials, rerun the same plan, and require exit code `0` before treating Part 1 as no-op against real state.
+Note: the Codex process did not inherit `.envrc`, so running the plan without sourcing `.envrc` still fails credential discovery. Source `.envrc` or otherwise provide the same R2/HCloud/Cloudflare/Vault credentials before future OpenTofu commands.
 
 ## Cluster health
 
@@ -218,14 +218,4 @@ This reinforces that Talos firewalling must be treated as part of the IPv6 rollo
 
 ## Next gate
 
-Before Part 3 or any live config change:
-
-1. Reauthenticate AWS/S3 backend credentials.
-2. Rerun:
-
-   ```bash
-   tofu -chdir=platform plan -detailed-exitcode -out=/private/tmp/tc-ipv6-dualstack-preflight/part1-live.tfplan
-   ```
-
-3. Require exit code `0` for the current branch before changing tfvars or applying anything.
-4. If the plan is no-op, proceed to Part 3: stage only Talos firewall IPv6 pod-to-host support by setting `pod_cidr_v6 = "fdf1:6270:c3dd:1000::/56"` while leaving `enable_dual_stack_cluster_network = false`.
+Part 1 is proven no-op against live state when `.envrc` is loaded. The next step is Part 3: stage only Talos firewall IPv6 pod-to-host support by setting `pod_cidr_v6 = "fdf1:6270:c3dd:1000::/56"` while leaving `enable_dual_stack_cluster_network = false`, then run a new plan and apply node-by-node only after reviewing the Talos machine configuration diff.
