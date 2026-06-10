@@ -61,7 +61,7 @@ resource "talos_machine_configuration_apply" "controlplane" {
       hcloud_token  = var.hcloud_token,
     }),
     templatefile("${path.module}/talos/patches/cp-kubespan.yaml", {
-      floating_ip = hcloud_floating_ip.api.ip_address,
+      endpoint_filters = local.controlplane_kubespan_endpoint_filters[each.key],
     }),
     file("${path.module}/talos/patches/cp-monitoring-listen-all-interfaces.yaml"),
     file("${path.module}/talos/patches/cp-node-labels.yaml"),
@@ -74,7 +74,7 @@ resource "talos_machine_configuration_apply" "controlplane" {
       hostname   = "${var.resource_prefix}cp-${each.key}"
       auto       = "off"
     }),
-  ], local.firewall_patches_controlplane)
+  ], local.firewall_patches_controlplane[each.key])
 }
 
 resource "talos_machine_configuration_apply" "metal_worker" {

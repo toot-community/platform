@@ -33,18 +33,26 @@ locals {
   # Pod-to-OWN-node-host traffic does not transit KubeSpan (destination is local), so it
   # requires an explicit pod-CIDR-sourced allow rule for the relevant host services.
   # Kubernetes API (6443) is fronted by Teleport, so no admin allow-rule is needed here.
-  firewall_patches_controlplane = [
-    file("${path.module}/talos/patches/firewall/00-default-action.yaml"),
-    templatefile("${path.module}/talos/patches/firewall/kubespan-wireguard.yaml.tftpl", {
-      ingress_cidrs = ["0.0.0.0/0"]
-    }),
-    templatefile("${path.module}/talos/patches/firewall/talos-api.yaml.tftpl", {
-      admin_cidrs = var.whitelist_admins
-    }),
-    templatefile("${path.module}/talos/patches/firewall/pod-to-host.yaml.tftpl", {
-      pod_cidrs = local.firewall_pod_cidrs
-    }),
-  ]
+  controlplane_kubespan_ingress_cidrs = {
+    adams   = ["0.0.0.0/0", "::/0"]
+    jarkov  = ["0.0.0.0/0", "::/0"]
+    yukagir = ["0.0.0.0/0", "::/0"]
+  }
+
+  firewall_patches_controlplane = {
+    for node_name in keys(var.controlplane_nodes) : node_name => [
+      file("${path.module}/talos/patches/firewall/00-default-action.yaml"),
+      templatefile("${path.module}/talos/patches/firewall/kubespan-wireguard.yaml.tftpl", {
+        ingress_cidrs = local.controlplane_kubespan_ingress_cidrs[node_name]
+      }),
+      templatefile("${path.module}/talos/patches/firewall/talos-api.yaml.tftpl", {
+        admin_cidrs = var.whitelist_admins
+      }),
+      templatefile("${path.module}/talos/patches/firewall/pod-to-host.yaml.tftpl", {
+        pod_cidrs = local.firewall_pod_cidrs
+      }),
+    ]
+  }
 
   # Workers already have public IPv6 and keep both families available for KubeSpan.
   firewall_patches_worker = [
@@ -59,4 +67,24 @@ locals {
       pod_cidrs = local.firewall_pod_cidrs
     }),
   ]
+
+  # Advertise both public address families for KubeSpan, but never advertise the
+  # Kubernetes API floating IPv4 as a node endpoint.
+  controlplane_kubespan_endpoint_filters = {
+    adams = [
+      "0.0.0.0/0",
+      "::/0",
+      "!${hcloud_floating_ip.api.ip_address}/32",
+    ]
+    jarkov = [
+      "0.0.0.0/0",
+      "::/0",
+      "!${hcloud_floating_ip.api.ip_address}/32",
+    ]
+    yukagir = [
+      "0.0.0.0/0",
+      "::/0",
+      "!${hcloud_floating_ip.api.ip_address}/32",
+    ]
+  }
 }
