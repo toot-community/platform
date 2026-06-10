@@ -562,6 +562,603 @@ waiting for all control plane components to be ready: OK
 waiting for all k8s nodes to report schedulable: OK
 ```
 
+## Part 4A KubeSpan public IPv6 policy gate
+
+Date: 2026-06-10
+
+Before adding public IPv6 to HCloud control-plane nodes, KubeSpan endpoint advertisement and Talos firewall exposure were aligned to an IPv4-only control-plane policy.
+
+Reason:
+
+- Control-plane `cp-kubespan.yaml` currently filters advertised KubeSpan endpoints to IPv4 only:
+
+```yaml
+filters:
+  endpoints:
+    - 0.0.0.0/0
+    - '!${floating_ip}/32'
+```
+
+- Existing control-plane KubeSpan peer specs advertise only IPv4 endpoints.
+- Existing worker KubeSpan peer specs advertise IPv4 and IPv6 endpoints, because workers already have public IPv6.
+- If a future change lets control planes advertise IPv6 KubeSpan endpoints before every control-plane node has a working IPv6 interface and matching firewall rule, peers can try unreachable `[IPv6]:51820` endpoints.
+
+Decision:
+
+```text
+KubeSpan IPv6 policy: control planes keep KubeSpan IPv4-only; UDP 51820 over IPv6 is removed for control planes.
+```
+
+Implementation:
+
+- `platform/talos/patches/firewall/kubespan-wireguard.yaml` was replaced by `kubespan-wireguard.yaml.tftpl`.
+- `platform/locals.tf` now renders role-specific firewall patches:
+  - control planes: KubeSpan WireGuard ingress `0.0.0.0/0` only.
+  - workers: KubeSpan WireGuard ingress `0.0.0.0/0` and `::/0`.
+- `platform/cluster.tf` wires control planes to `local.firewall_patches_controlplane` and workers to `local.firewall_patches_worker`.
+
+Applied resources:
+
+```text
+talos_machine_configuration_apply.controlplane["adams"]    /private/tmp/tc-ipv6-dualstack-preflight/part4a-kubespan-adams.tfplan
+talos_machine_configuration_apply.controlplane["jarkov"]   /private/tmp/tc-ipv6-dualstack-preflight/part4a-kubespan-jarkov.tfplan
+talos_machine_configuration_apply.controlplane["yukagir"]  /private/tmp/tc-ipv6-dualstack-preflight/part4a-kubespan-yukagir.tfplan
+```
+
+Each targeted plan showed:
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+The only functional diff was:
+
+```diff
+ingress:
+  - subnet: 0.0.0.0/0
+- - subnet: ::/0
+```
+
+Verification:
+
+```text
+adams   91.99.223.181    ipv6_anywhere_rules=0
+jarkov  116.202.108.178  ipv6_anywhere_rules=0
+yukagir 49.13.141.55     ipv6_anywhere_rules=0
+```
+
+`talosctl health` passed after the control-plane firewall updates, all Kubernetes nodes remained Ready, and KubeSpan peer statuses remained `up` using IPv4 endpoints for control-plane peers.
+
+Future guardrail:
+
+Do not add IPv6 to `cp-kubespan.yaml` endpoint filters as a node-by-node rollout. If control-plane KubeSpan over IPv6 is ever desired, first ensure every control-plane node has a working IPv6 interface/route and matching UDP `51820` IPv6 firewall exposure, then change endpoint filters as a separate cluster-wide policy change.
+
+## Part 4B HCloud public IPv6 canary: tc-prod-cp-adams
+
+Date: 2026-06-10
+
+Scope:
+
+- Model explicit HCloud Primary IPv6 resources for control-plane nodes.
+- Apply only `tc-prod-cp-adams`.
+- Keep Kubernetes cluster networking IPv4-only.
+- Keep Cilium IPv6 disabled.
+- Keep control-plane KubeSpan endpoint advertisement IPv4-only.
+
+OpenTofu model change:
+
+```hcl
+resource "hcloud_primary_ip" "controlplane_ipv6" {
+  for_each    = var.controlplane_nodes
+  name        = "${var.resource_prefix}cp-${each.key}-ipv6"
+  type        = "ipv6"
+  location    = each.value.location
+  auto_delete = false
+}
+
+resource "hcloud_server" "controlplane" {
+  public_net {
+    ipv4_enabled = true
+    ipv6_enabled = true
+    ipv6         = hcloud_primary_ip.controlplane_ipv6[each.key].id
+  }
+}
+```
+
+Outputs added:
+
+```hcl
+controlplane_ipv6_addresses
+controlplane_ipv6_networks
+```
+
+Provider/state preflight:
+
+```text
+hcloud_primary_ip schema exposes ip_address and ip_network.
+No hcloud_primary_ip resources existed in state before this step.
+```
+
+Full saved plan before the canary:
+
+```bash
+source .envrc
+tofu -chdir=platform plan -detailed-exitcode \
+  -out=/private/tmp/tc-ipv6-dualstack-preflight/part4-hcloud-ipv6-full.tfplan
+```
+
+Result:
+
+```text
+Plan: 3 to add, 3 to change, 0 to destroy.
+```
+
+Planned full-scope resources:
+
+```text
+hcloud_primary_ip.controlplane_ipv6["adams"]    create
+hcloud_primary_ip.controlplane_ipv6["jarkov"]   create
+hcloud_primary_ip.controlplane_ipv6["yukagir"]  create
+hcloud_server.controlplane["adams"]             update
+hcloud_server.controlplane["jarkov"]            update
+hcloud_server.controlplane["yukagir"]           update
+```
+
+No Talos machine configuration apply resource was planned in the full HCloud IPv6 plan.
+
+Targeted `adams` plan:
+
+```bash
+source .envrc
+tofu -chdir=platform plan \
+  -target='hcloud_primary_ip.controlplane_ipv6["adams"]' \
+  -target='hcloud_server.controlplane["adams"]' \
+  -out=/private/tmp/tc-ipv6-dualstack-preflight/adams-hcloud-ipv6.plan
+
+tofu -chdir=platform show -json /private/tmp/tc-ipv6-dualstack-preflight/adams-hcloud-ipv6.plan |
+  jq -r '.resource_changes[] | [.address, (.change.actions | join(","))] | @tsv'
+```
+
+JSON action review:
+
+```text
+hcloud_placement_group.controlplane                 no-op
+hcloud_primary_ip.controlplane_ipv6["adams"]        create
+hcloud_server.controlplane["adams"]                 update
+```
+
+Targeted apply:
+
+```bash
+source .envrc
+tofu -chdir=platform apply /private/tmp/tc-ipv6-dualstack-preflight/adams-hcloud-ipv6.plan
+```
+
+Apply result:
+
+```text
+hcloud_primary_ip.controlplane_ipv6["adams"]: Creation complete
+hcloud_server.controlplane["adams"]: Modifications complete after 39s
+Apply complete! Resources: 1 added, 1 changed, 0 destroyed.
+```
+
+Operational observation:
+
+```text
+HCloud public_net IPv6 attachment rebooted tc-prod-cp-adams.
+```
+
+Kubernetes node events recorded the reboot and recovery:
+
+```text
+Warning Rebooted      node/tc-prod-cp-adams Node tc-prod-cp-adams has been rebooted
+Normal  NodeNotReady  node/tc-prod-cp-adams Node tc-prod-cp-adams status is now: NodeNotReady
+Normal  NodeReady     node/tc-prod-cp-adams Node tc-prod-cp-adams status is now: NodeReady
+```
+
+OpenTofu IPv6 outputs after the canary:
+
+```json
+{"adams":"2a01:4f8:c17:9731::"}
+{"adams":"2a01:4f8:c17:9731::/64"}
+```
+
+Talos address verification on `adams`:
+
+```text
+eth0      2a01:4f8:c17:9731::1/64
+external 2a01:4f8:c17:9731::1/128
+```
+
+Talos route verification on `adams`:
+
+```text
+family: inet6
+dst: ""
+gateway: fe80::1
+outLinkName: eth0
+table: main
+priority: 1024
+protocol: static
+```
+
+KubeSpan verification after adding public IPv6:
+
+```text
+tc-prod-cp-adams allowedIPs include 2a01:4f8:c17:9731::1/128.
+tc-prod-cp-adams endpoints remain IPv4-only: 91.99.223.181:51820.
+tc-prod-cp-adams peer status remains up with lastUsedEndpoint 91.99.223.181:51820.
+```
+
+Post-hold health:
+
+```text
+All Kubernetes nodes Ready.
+talosctl health passed.
+adams control-plane static pods Running after restart.
+```
+
+Remaining OpenTofu plan after `adams`:
+
+```text
+Plan: 2 to add, 2 to change, 0 to destroy.
+```
+
+Remaining resources:
+
+```text
+hcloud_primary_ip.controlplane_ipv6["jarkov"]   create
+hcloud_primary_ip.controlplane_ipv6["yukagir"]  create
+hcloud_server.controlplane["jarkov"]            update
+hcloud_server.controlplane["yukagir"]           update
+```
+
+## Part 4B HCloud public IPv6 remaining control-plane nodes
+
+Date: 2026-06-10
+
+Scope:
+
+- Continue HCloud public IPv6 for the remaining control-plane nodes.
+- Apply one node at a time with saved targeted OpenTofu plans.
+- Keep Kubernetes cluster networking IPv4-only.
+- Keep Cilium IPv6 disabled.
+- Keep control-plane KubeSpan endpoint advertisement IPv4-only.
+
+Etcd leader check before continuing:
+
+```bash
+source .envrc
+talosctl etcd status \
+  -n 91.99.223.181,116.202.108.178,49.13.141.55 \
+  --endpoints 91.99.223.181,116.202.108.178,49.13.141.55
+```
+
+Result before applying the final two nodes:
+
+```text
+tc-prod-cp-jarkov was etcd leader.
+jarkov member ID:  fac5cd0f9e0bc99a
+yukagir member ID: 7d78ac974dc295b6
+adams member ID:   8d2df92972e0b48d
+```
+
+Rollout order decision:
+
+```text
+Apply tc-prod-cp-yukagir first.
+Apply tc-prod-cp-jarkov last because it was the etcd leader.
+Before touching jarkov, re-check etcd leadership and forfeit leadership if jarkov is still leader.
+```
+
+### tc-prod-cp-yukagir
+
+Targeted `yukagir` plan:
+
+```bash
+source .envrc
+tofu -chdir=platform plan \
+  -target='hcloud_primary_ip.controlplane_ipv6["yukagir"]' \
+  -target='hcloud_server.controlplane["yukagir"]' \
+  -out=/private/tmp/tc-ipv6-dualstack-preflight/yukagir-hcloud-ipv6.plan
+
+tofu -chdir=platform show -json /private/tmp/tc-ipv6-dualstack-preflight/yukagir-hcloud-ipv6.plan |
+  jq -r '.resource_changes[] | [.address, (.change.actions | join(","))] | @tsv'
+```
+
+JSON action review:
+
+```text
+hcloud_placement_group.controlplane                 no-op
+hcloud_primary_ip.controlplane_ipv6["yukagir"]      create
+hcloud_server.controlplane["yukagir"]               update
+```
+
+Targeted apply:
+
+```bash
+source .envrc
+tofu -chdir=platform apply /private/tmp/tc-ipv6-dualstack-preflight/yukagir-hcloud-ipv6.plan
+```
+
+Apply result:
+
+```text
+hcloud_primary_ip.controlplane_ipv6["yukagir"]: Creation complete
+hcloud_server.controlplane["yukagir"]: Modifications complete after 27s
+Apply complete! Resources: 1 added, 1 changed, 0 destroyed.
+```
+
+OpenTofu IPv6 outputs after `yukagir`:
+
+```text
+controlplane_ipv6_addresses = {
+  "adams" = "2a01:4f8:c17:9731::"
+  "yukagir" = "2a01:4f8:c015:23b3::"
+}
+controlplane_ipv6_networks = {
+  "adams" = "2a01:4f8:c17:9731::/64"
+  "yukagir" = "2a01:4f8:c015:23b3::/64"
+}
+```
+
+Operational observation:
+
+```text
+HCloud public_net IPv6 attachment rebooted tc-prod-cp-yukagir.
+```
+
+Kubernetes node events recorded the reboot and recovery:
+
+```text
+Warning Rebooted node/tc-prod-cp-yukagir Node tc-prod-cp-yukagir has been rebooted, boot id: 31782742-8b77-4fc4-b9c6-da341ec3324e
+```
+
+Talos address verification on `yukagir`:
+
+```text
+eth0      2a01:4f8:c015:23b3::1/64
+external 2a01:4f8:c015:23b3::1/128
+```
+
+Talos route verification on `yukagir`:
+
+```text
+family: inet6
+dst: ""
+gateway: fe80::1
+outLinkName: eth0
+table: main
+priority: 1024
+protocol: static
+```
+
+KubeSpan verification after adding public IPv6:
+
+```text
+tc-prod-cp-yukagir allowedIPs include 2a01:4f8:c015:23b3::1/128.
+tc-prod-cp-yukagir endpoints remain IPv4-only: 49.13.141.55:51820.
+```
+
+Post-hold health:
+
+```text
+All Kubernetes nodes Ready.
+talosctl health passed.
+Initial talosctl health saw one transient etcd read reset from 49.13.141.55, then etcd became healthy.
+The delayed stability pass showed all nodes Ready and talosctl health OK.
+```
+
+### tc-prod-cp-jarkov
+
+Etcd leader check before applying `jarkov`:
+
+```text
+tc-prod-cp-jarkov was still etcd leader.
+leader member ID: fac5cd0f9e0bc99a
+```
+
+Leadership was moved away from `jarkov` before the expected reboot:
+
+```bash
+source .envrc
+talosctl etcd forfeit-leadership \
+  -n 116.202.108.178 \
+  --endpoints 91.99.223.181,116.202.108.178,49.13.141.55
+
+talosctl etcd status \
+  -n 91.99.223.181,116.202.108.178,49.13.141.55 \
+  --endpoints 91.99.223.181,116.202.108.178,49.13.141.55
+```
+
+Result after forfeiting leadership:
+
+```text
+tc-prod-cp-yukagir became etcd leader.
+leader member ID: 7d78ac974dc295b6
+raft term: 75
+```
+
+Targeted `jarkov` plan:
+
+```bash
+source .envrc
+tofu -chdir=platform plan \
+  -target='hcloud_primary_ip.controlplane_ipv6["jarkov"]' \
+  -target='hcloud_server.controlplane["jarkov"]' \
+  -out=/private/tmp/tc-ipv6-dualstack-preflight/jarkov-hcloud-ipv6.plan
+
+tofu -chdir=platform show -json /private/tmp/tc-ipv6-dualstack-preflight/jarkov-hcloud-ipv6.plan |
+  jq -r '.resource_changes[] | [.address, (.change.actions | join(","))] | @tsv'
+```
+
+JSON action review:
+
+```text
+hcloud_placement_group.controlplane                 no-op
+hcloud_primary_ip.controlplane_ipv6["jarkov"]       create
+hcloud_server.controlplane["jarkov"]                update
+```
+
+Targeted apply:
+
+```bash
+source .envrc
+tofu -chdir=platform apply /private/tmp/tc-ipv6-dualstack-preflight/jarkov-hcloud-ipv6.plan
+```
+
+Apply result:
+
+```text
+hcloud_primary_ip.controlplane_ipv6["jarkov"]: Creation complete
+hcloud_server.controlplane["jarkov"]: Modifications complete after 39s
+Apply complete! Resources: 1 added, 1 changed, 0 destroyed.
+```
+
+Final OpenTofu IPv6 outputs after `jarkov`:
+
+```text
+controlplane_ipv6_addresses = {
+  "adams" = "2a01:4f8:c17:9731::"
+  "jarkov" = "2a01:4f8:c015:bf96::"
+  "yukagir" = "2a01:4f8:c015:23b3::"
+}
+controlplane_ipv6_networks = {
+  "adams" = "2a01:4f8:c17:9731::/64"
+  "jarkov" = "2a01:4f8:c015:bf96::/64"
+  "yukagir" = "2a01:4f8:c015:23b3::/64"
+}
+```
+
+Operational observation:
+
+```text
+HCloud public_net IPv6 attachment rebooted tc-prod-cp-jarkov.
+```
+
+Kubernetes node events recorded the reboot and recovery:
+
+```text
+Normal  RegisteredNode node/tc-prod-cp-jarkov Node tc-prod-cp-jarkov event: Registered Node tc-prod-cp-jarkov in Controller
+Warning Rebooted       node/tc-prod-cp-jarkov Node tc-prod-cp-jarkov has been rebooted, boot id: ce9a2c3e-0407-46f8-929f-1c73705d6def
+```
+
+Talos address verification on `jarkov`:
+
+```text
+eth0      2a01:4f8:c015:bf96::1/64
+external 2a01:4f8:c015:bf96::1/128
+```
+
+Talos route verification on `jarkov`:
+
+```text
+family: inet6
+dst: ""
+gateway: fe80::1
+outLinkName: eth0
+table: main
+priority: 1024
+protocol: static
+```
+
+KubeSpan verification after adding public IPv6:
+
+```text
+tc-prod-cp-jarkov allowedIPs include 2a01:4f8:c015:bf96::1/128.
+tc-prod-cp-jarkov endpoints remain IPv4-only: 116.202.108.178:51820.
+tc-prod-cp-jarkov lastUsedEndpoint remains IPv4-only: 116.202.108.178:51820.
+```
+
+Post-hold health:
+
+```text
+All Kubernetes nodes Ready.
+talosctl health passed.
+During recovery, talosctl health briefly saw jarkov control-plane static pods missing and kube-scheduler not ready, then both checks became OK.
+The delayed stability pass showed all nodes Ready and talosctl health OK.
+```
+
+### Final Part 4B verification
+
+Final Kubernetes node readiness:
+
+```text
+tc-prod-cp-adams     Ready
+tc-prod-cp-jarkov    Ready
+tc-prod-cp-yukagir   Ready
+tc-prod-wk-dima      Ready
+tc-prod-wk-lyuba     Ready
+tc-prod-wk-yuka      Ready
+```
+
+Final Talos health:
+
+```text
+waiting for etcd to be healthy: OK
+waiting for etcd members to be consistent across nodes: OK
+waiting for etcd members to be control plane nodes: OK
+waiting for apid to be ready: OK
+waiting for no diagnostics: OK
+waiting for kubelet to be healthy: OK
+waiting for all control plane static pods to be running: OK
+waiting for all control plane components to be ready: OK
+waiting for all k8s nodes to report schedulable: OK
+```
+
+Final etcd status:
+
+```text
+adams   member 8d2df92972e0b48d   leader 7d78ac974dc295b6   errors: none
+yukagir member 7d78ac974dc295b6   leader 7d78ac974dc295b6   errors: none
+jarkov  member fac5cd0f9e0bc99a   leader 7d78ac974dc295b6   errors: none
+```
+
+Final OpenTofu convergence check:
+
+```bash
+source .envrc
+tofu -chdir=platform plan -detailed-exitcode
+```
+
+Result:
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+Final control-plane KubeSpan firewall verification:
+
+```text
+adams   machineconfig kubespan-wireguard ingress: 0.0.0.0/0 only; no ::/0
+jarkov  machineconfig kubespan-wireguard ingress: 0.0.0.0/0 only; no ::/0
+yukagir machineconfig kubespan-wireguard ingress: 0.0.0.0/0 only; no ::/0
+```
+
+Final control-plane KubeSpan endpoint verification:
+
+```text
+tc-prod-cp-adams   endpoint 91.99.223.181:51820;   lastUsedEndpoint 91.99.223.181:51820
+tc-prod-cp-jarkov  endpoint 116.202.108.178:51820; lastUsedEndpoint 116.202.108.178:51820
+tc-prod-cp-yukagir endpoint 49.13.141.55:51820;    lastUsedEndpoint 49.13.141.55:51820
+```
+
+Local verification:
+
+```text
+tofu -chdir=platform fmt -check -recursive: pass
+git diff --check: pass
+```
+
+Known local warning:
+
+```text
+git emitted: error: fsmonitor_ipc__send_query: unspecified error on '.git/fsmonitor--daemon.ipc'
+This warning did not cause git diff --check or git status to fail.
+```
+
 ## Next gate
 
-Part 3 is applied and healthy on all six nodes. The cluster still has IPv4-only Kubernetes PodCIDRs and Cilium IPv6 remains disabled; this was only the Talos pod-to-host firewall staging step. Do not start Part 4 or enable `enable_dual_stack_cluster_network` until the HCloud control-plane IPv6 approach is reviewed again with a saved plan and operator window.
+Part 4B is applied and healthy on all three HCloud control-plane nodes. The cluster is still not Kubernetes/Cilium dual-stack: `enable_dual_stack_cluster_network` remains disabled, Kubernetes PodCIDRs remain IPv4-only, and Cilium IPv6 remains disabled.
+
+Next actionable step is to commit and push the OpenTofu/docs changes so the repository records the live HCloud IPv6 state and the control-plane KubeSpan IPv4-only firewall policy.

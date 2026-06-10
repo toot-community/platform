@@ -74,7 +74,7 @@ resource "talos_machine_configuration_apply" "controlplane" {
       hostname   = "${var.resource_prefix}cp-${each.key}"
       auto       = "off"
     }),
-  ], local.firewall_patches_all)
+  ], local.firewall_patches_controlplane)
 }
 
 resource "talos_machine_configuration_apply" "metal_worker" {
@@ -123,7 +123,7 @@ resource "talos_machine_configuration_apply" "metal_worker" {
       hostname   = "${var.resource_prefix}wk-${each.key}"
       auto       = "off"
     }),
-  ], local.firewall_patches_all)
+  ], local.firewall_patches_worker)
 }
 
 resource "talos_machine_bootstrap" "this" {
