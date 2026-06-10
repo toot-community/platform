@@ -8,5 +8,6 @@ portSelector:
     - 51820
   protocol: udp
 ingress:
-  - subnet: 0.0.0.0/0
-  - subnet: ::/0
+%{ for cidr in ingress_cidrs ~}
+  - subnet: ${cidr}
+%{ endfor ~}

@@ -3,6 +3,14 @@ resource "hcloud_placement_group" "controlplane" {
   type = "spread"
 }
 
+resource "hcloud_primary_ip" "controlplane_ipv6" {
+  for_each    = var.controlplane_nodes
+  name        = "${var.resource_prefix}cp-${each.key}-ipv6"
+  type        = "ipv6"
+  location    = each.value.location
+  auto_delete = false
+}
+
 resource "hcloud_server" "controlplane" {
   for_each = var.controlplane_nodes
 
@@ -18,7 +26,8 @@ resource "hcloud_server" "controlplane" {
 
   public_net {
     ipv4_enabled = true
-    ipv6_enabled = false
+    ipv6_enabled = true
+    ipv6         = hcloud_primary_ip.controlplane_ipv6[each.key].id
   }
 
   lifecycle {

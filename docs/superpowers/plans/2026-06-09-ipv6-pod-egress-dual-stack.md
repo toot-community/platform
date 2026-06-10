@@ -344,7 +344,7 @@ Expected: commit succeeds. Skip this step if the user wants docs staged but unco
 - Modify: `platform/cluster.tf`
 - Modify: `platform/talos/patches/firewall/pod-to-host.yaml.tftpl`
 
-- [ ] **Step 1: Create implementation branch**
+- [x] **Step 1: Create implementation branch**
 
 ```bash
 git checkout -b codex/ipv6-pod-egress-dual-stack
@@ -352,7 +352,7 @@ git checkout -b codex/ipv6-pod-egress-dual-stack
 
 Expected: branch `codex/ipv6-pod-egress-dual-stack` is checked out.
 
-- [ ] **Step 2: Add optional IPv6 variables**
+- [x] **Step 2: Add optional IPv6 variables**
 
 In `platform/variables.tf`, add this block after `variable "metal_nodes"`:
 
@@ -383,17 +383,15 @@ variable "enable_dual_stack_cluster_network" {
   description = "When true, render IPv6 Pod and Service CIDRs into Talos cluster.network. Keep false while only staging firewall support."
   type        = bool
   default     = false
-}
 
-check "dual_stack_cluster_network_has_ipv6_cidrs" {
-  assert {
+  validation {
     condition     = !var.enable_dual_stack_cluster_network || (var.pod_cidr_v6 != null && var.service_cidr_v6 != null)
     error_message = "pod_cidr_v6 and service_cidr_v6 must be set before enable_dual_stack_cluster_network can be true."
   }
 }
 ```
 
-- [ ] **Step 3: Replace IPv4-only local with v4/v6 CIDR lists**
+- [x] **Step 3: Replace IPv4-only local with v4/v6 CIDR lists**
 
 In `platform/locals.tf`, replace:
 
@@ -410,19 +408,15 @@ with:
   pod_cidr_v4     = "10.244.0.0/16"
   service_cidr_v4 = "10.96.0.0/12"
 
-  cluster_pod_cidrs = var.enable_dual_stack_cluster_network ? [
-    local.pod_cidr_v4,
-    var.pod_cidr_v6,
-  ] : [
-    local.pod_cidr_v4,
-  ]
+  cluster_pod_cidrs = concat(
+    [local.pod_cidr_v4],
+    var.enable_dual_stack_cluster_network ? [var.pod_cidr_v6] : [],
+  )
 
-  cluster_service_cidrs = var.enable_dual_stack_cluster_network ? [
-    local.service_cidr_v4,
-    var.service_cidr_v6,
-  ] : [
-    local.service_cidr_v4,
-  ]
+  cluster_service_cidrs = concat(
+    [local.service_cidr_v4],
+    var.enable_dual_stack_cluster_network ? [var.service_cidr_v6] : [],
+  )
 
   # Firewall rules may be safely staged before Talos/Kubernetes dual-stack is
   # enabled, so include the IPv6 Pod CIDR as soon as it is chosen.
@@ -432,7 +426,7 @@ with:
   ])
 ```
 
-- [ ] **Step 4: Pass CIDR list to pod-to-host firewall template**
+- [x] **Step 4: Pass CIDR list to pod-to-host firewall template**
 
 In `platform/locals.tf`, replace:
 
@@ -450,7 +444,7 @@ with:
     }),
 ```
 
-- [ ] **Step 5: Rename the static Talos networking patch**
+- [x] **Step 5: Rename the static Talos networking patch**
 
 ```bash
 git mv platform/talos/patches/all-set-up-networking.yaml platform/talos/patches/all-set-up-networking.yaml.tftpl
@@ -458,7 +452,7 @@ git mv platform/talos/patches/all-set-up-networking.yaml platform/talos/patches/
 
 Expected: Git records a rename.
 
-- [ ] **Step 6: Render Talos networking from CIDR lists**
+- [x] **Step 6: Render Talos networking from CIDR lists**
 
 Replace the full contents of `platform/talos/patches/all-set-up-networking.yaml.tftpl` with:
 
@@ -475,7 +469,7 @@ cluster:
 %{ endfor ~}
 ```
 
-- [ ] **Step 7: Use the Talos networking template for control planes**
+- [x] **Step 7: Use the Talos networking template for control planes**
 
 In `platform/cluster.tf`, in `talos_machine_configuration_apply.controlplane`, replace:
 
@@ -492,7 +486,7 @@ with:
     }),
 ```
 
-- [ ] **Step 8: Use the Talos networking template for workers**
+- [x] **Step 8: Use the Talos networking template for workers**
 
 In `platform/cluster.tf`, in `talos_machine_configuration_apply.metal_worker`, replace:
 
@@ -509,7 +503,7 @@ with:
     }),
 ```
 
-- [ ] **Step 9: Render pod-to-host firewall sources from a list**
+- [x] **Step 9: Render pod-to-host firewall sources from a list**
 
 In `platform/talos/patches/firewall/pod-to-host.yaml.tftpl`, replace:
 
@@ -527,17 +521,17 @@ ingress:
 %{ endfor ~}
 ```
 
-- [ ] **Step 10: Format and validate OpenTofu**
+- [x] **Step 10: Format and validate OpenTofu**
 
 ```bash
 tofu -chdir=platform fmt -recursive
-tofu -chdir=platform init -backend=false
-tofu -chdir=platform validate
+TF_DATA_DIR=/private/tmp/tc-tofu-part1 tofu -chdir=platform init -backend=false -lockfile=readonly
+TF_DATA_DIR=/private/tmp/tc-tofu-part1 tofu -chdir=platform validate
 ```
 
-Expected: `tofu validate` reports success.
+Expected: `tofu validate` reports success and `.terraform.lock.hcl` remains unchanged. If provider installation needs network, run the init command with operator approval. If provider plugin startup is blocked by the local sandbox, run validate with operator approval; this still does not apply infrastructure.
 
-- [ ] **Step 11: Verify this phase is a no-op without IPv6 values**
+- [x] **Step 11: Verify this phase is a no-op without IPv6 values**
 
 ```bash
 git diff -- platform/variables.tf platform/locals.tf platform/cluster.tf platform/talos/patches/all-set-up-networking.yaml.tftpl platform/talos/patches/firewall/pod-to-host.yaml.tftpl
@@ -545,7 +539,7 @@ git diff -- platform/variables.tf platform/locals.tf platform/cluster.tf platfor
 
 Expected: code renders the same IPv4-only Talos cluster network while `pod_cidr_v6 = null` and `enable_dual_stack_cluster_network = false`.
 
-- [ ] **Step 12: Commit no-op rendering support**
+- [x] **Step 12: Commit no-op rendering support**
 
 ```bash
 git add platform/variables.tf platform/locals.tf platform/cluster.tf platform/talos/patches/all-set-up-networking.yaml.tftpl platform/talos/patches/firewall/pod-to-host.yaml.tftpl

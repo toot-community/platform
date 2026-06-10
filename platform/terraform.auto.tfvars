@@ -51,6 +51,7 @@ r2_buckets = {
 # --- Cluster ---
 cluster_name    = "tootcommunity-prod"
 resource_prefix = "tc-prod-"
+pod_cidr_v6     = "fdf1:6270:c3dd:1000::/56"
 
 # --- Talos ---
 talos_version            = "v1.13.4"

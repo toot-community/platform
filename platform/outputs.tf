@@ -3,6 +3,16 @@ output "controlplane_ips" {
   value       = { for name, srv in hcloud_server.controlplane : name => srv.ipv4_address }
 }
 
+output "controlplane_ipv6_addresses" {
+  description = "Map of control plane node names to their public IPv6 addresses."
+  value       = { for name, ip in hcloud_primary_ip.controlplane_ipv6 : name => ip.ip_address }
+}
+
+output "controlplane_ipv6_networks" {
+  description = "Map of control plane node names to their public IPv6 networks."
+  value       = { for name, ip in hcloud_primary_ip.controlplane_ipv6 : name => ip.ip_network }
+}
+
 output "floating_ip" {
   description = "The floating IP address used as the Kubernetes API endpoint."
   value       = hcloud_floating_ip.api.ip_address
