@@ -254,24 +254,10 @@ This confirms both sides of the maintenance problem:
 
 ## Fixes / Action Items
 
-- [ ] Change the worker upgrade flow to use an explicit Kubernetes drain before
-      rebooting a worker, but only after proving that Longhorn will allow the
-      drain to complete under the chosen maintenance policy. The safe sequence
-      is:
-      1. Preflight CNPG, PDBs, Longhorn settings, and Longhorn volume health.
-      2. Run a maintenance dry run/probe for the target worker's drain blockers
-         and resolve Longhorn last-replica or strict-local blockers before any
-         reboot.
-      3. If a CNPG primary is on the target worker, perform a planned
-         `kubectl cnpg promote` to a replica on another worker and wait for
-         `Ready=True`.
-      4. Run `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`
-         with a long or unlimited timeout, and do not use
-         `--disable-eviction`.
-      5. Only after the drain succeeds, run `talosctl upgrade ... --drain=false`
-         so Talos does not try to drain a second time.
-      6. Wait for Talos/Kubernetes Ready, uncordon the node, then wait for CNPG
-         and Longhorn health before starting the next worker.
+- [x] Restore the Talos default drain path before rebooting workers by removing
+      `--drain=false` from `scripts/upgrade-talos.sh`. This became viable after
+      moving Elasticsearch and n8n off the one-replica strict-local Longhorn
+      storage classes.
 - [ ] Add a preflight step to `scripts/upgrade-talos.sh` that prints CNPG
       clusters, current primary pod, target primary, pod nodes, storage class,
       and PDB disruption state before worker upgrades.
@@ -283,22 +269,22 @@ This confirms both sides of the maintenance problem:
       maintenance sequence observable and keeps the drain itself boring.
 - [ ] Make worker ordering role-aware: upgrade workers that do not host CNPG
       primaries first, then switchover, then upgrade the former primary.
-- [ ] Add a CNPG post-node gate: `Ready=True`, `readyInstances == instances`,
-      `currentPrimary == targetPrimary`, archiving healthy, and a short quiet
-      period after any switchover/failover.
+- [x] Add a cluster-wide CNPG gate before and after each node upgrade:
+      `Ready=True`, `readyInstances == instances`, healthy phase, and
+      `currentPrimary == targetPrimary`.
+- [ ] Extend the CNPG gate with archiving health and a short quiet period after
+      any switchover/failover.
 - [ ] Keep the Longhorn health gate, but label it as a Longhorn-only gate in the
       script output so it is not mistaken for database readiness.
-- [ ] Review Longhorn drain blockers before the next Talos upgrade. The live
-      cluster currently uses `node-drain-policy=block-if-contains-last-replica`,
-      the default `longhorn` StorageClass uses `numberOfReplicas: "3"`, and
-      strict-local classes such as `longhorn-cnpg-volumes` and
-      `longhorn-elastic-volumes` use `numberOfReplicas: "1"`. If one-replica
-      strict-local volumes are expected to stop and return with the same worker,
-      consider temporarily using Longhorn's `allow-if-replica-is-stopped` drain
-      policy for the maintenance window. Do not use `always-allow` in
-      production. If drains still cannot complete without unsafe Longhorn
-      relaxation, add capacity first, for example with a fourth worker during
-      maintenance.
+- [x] Remove the one-replica strict-local Longhorn storage classes
+      `longhorn-cnpg-volumes` and `longhorn-elastic-volumes`; the workloads
+      that used them now use `local-path`.
+- [ ] Review remaining Longhorn drain blockers before the next Talos upgrade.
+      The live cluster currently uses
+      `node-drain-policy=block-if-contains-last-replica`, and the default
+      `longhorn` StorageClass uses `numberOfReplicas: "3"`. If drains still
+      cannot complete without unsafe Longhorn relaxation, add capacity first,
+      for example with a fourth worker during maintenance.
 - [ ] Treat Longhorn options as explicit risk tiers:
       - safest durable fix: add a fourth worker or remove single-replica
         strict-local Longhorn volumes from the worker pool so Longhorn has
@@ -307,11 +293,11 @@ This confirms both sides of the maintenance problem:
         `node-drain-policy` to `allow-if-replica-is-stopped`, drain one worker,
         run Talos, uncordon, wait for health, then restore
         `block-if-contains-last-replica`;
-      - risky fallback: drain application pods until only Longhorn/DaemonSet
-        pods remain, then run Talos with `--drain=false`, knowingly bypassing
-        Longhorn's final PDB gate;
+      - risky fallback: stop the upgrade until Longhorn blockers are resolved
+        instead of bypassing the drain path;
       - avoid: `always-allow`, deleting or patching Longhorn instance-manager
-        PDBs, or using `kubectl drain --disable-eviction` from the start.
+        PDBs, `kubectl drain --disable-eviction`, or Talos upgrades that
+        bypass Kubernetes eviction.
 - [ ] Add anti-affinity or topology spread constraints for CNPG operator pods so
       both replicas do not share the same worker failure domain during
       maintenance.

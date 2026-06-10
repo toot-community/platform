@@ -8,7 +8,6 @@ resources:
   - secrets
   - jobs
   - nodes
-  - storageclasses
   - rules.yaml
 
 patches:
