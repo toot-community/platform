@@ -15,7 +15,7 @@ set -euo pipefail
 #   KUBE_READY_TIMEOUT_SECONDS  timeout waiting for Kubernetes Ready/version (default: NODE_READY_TIMEOUT_SECONDS)
 #   LONGHORN_TIMEOUT_SECONDS    timeout waiting for Longhorn volumes (default: 3600)
 #   CNPG_TIMEOUT_SECONDS        timeout waiting for CNPG clusters (default: 3600)
-#   DRAIN_TIMEOUT               timeout passed to kubectl drain (default: 30m)
+#   DRAIN_TIMEOUT               timeout passed to talosctl upgrade --drain-timeout (default: 30m)
 #   CHECK_INTERVAL_SECONDS      poll interval (default: 10)
 #   PRESERVE_NODE_ORDER         keep input node order instead of sorting by CNPG primary count (default: false)
 
@@ -59,7 +59,7 @@ Environment:
   KUBE_READY_TIMEOUT_SECONDS      timeout waiting for Kubernetes Ready + version (default: NODE_READY_TIMEOUT_SECONDS)
   LONGHORN_TIMEOUT_SECONDS        timeout waiting for Longhorn health (default: 3600)
   CNPG_TIMEOUT_SECONDS            timeout waiting for all CNPG clusters (default: 3600)
-  DRAIN_TIMEOUT                   timeout passed to kubectl drain (default: 30m)
+  DRAIN_TIMEOUT                   timeout passed to talosctl upgrade --drain-timeout (default: 30m)
   CHECK_INTERVAL_SECONDS          polling interval (default: 10)
   PRESERVE_NODE_ORDER             keep input node order instead of sorting by CNPG primary count (default: false)
 
@@ -654,12 +654,6 @@ cnpg_node_drain_prereqs() {
   return 0
 }
 
-format_command() {
-  local formatted
-  printf -v formatted '%q ' "$@"
-  printf '%s' "${formatted% }"
-}
-
 ensure_node_schedulable() {
   local node_name="$1"
   local context="$2"
@@ -677,54 +671,6 @@ ensure_node_schedulable() {
 
   log "INFO" "${node_name} is schedulable ${context}"
   return 0
-}
-
-cordon_node() {
-  local node_name="$1"
-  local cmd=(kubectl cordon "${node_name}")
-
-  log "INFO" "Cordoning ${node_name}"
-  if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] $(format_command "${cmd[@]}")"
-    return 0
-  fi
-
-  local output
-  if ! output=$("${cmd[@]}" 2>&1); then
-    [[ -n "${output}" ]] && log "ERROR" "${output}"
-    return 1
-  fi
-  [[ -n "${output}" ]] && log "INFO" "${output}"
-  if grep -qi 'already cordoned' <<<"${output}"; then
-    log "ERROR" "${node_name} became cordoned before this script could own the cordon"
-    return 1
-  fi
-}
-
-drain_node() {
-  local node_name="$1"
-  local cmd=(kubectl drain "${node_name}" --ignore-daemonsets --delete-emptydir-data --timeout="${DRAIN_TIMEOUT}")
-
-  log "INFO" "Draining ${node_name} before Talos upgrade"
-  if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] $(format_command "${cmd[@]}")"
-    return 0
-  fi
-
-  "${cmd[@]}"
-}
-
-uncordon_node() {
-  local node_name="$1"
-  local cmd=(kubectl uncordon "${node_name}")
-
-  log "INFO" "Uncordoning ${node_name}"
-  if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] $(format_command "${cmd[@]}")"
-    return 0
-  fi
-
-  "${cmd[@]}"
 }
 
 assert_all_target_nodes_schedulable() {
@@ -760,7 +706,7 @@ print_upgrade_plan() {
   log "INFO" "Upgrade plan"
   log "INFO" "Target Talos version: ${TARGET_VERSION}"
   log "INFO" "Dry-run mode: ${DRY_RUN}"
-  log "INFO" "Drain mode: explicit kubectl drain before Talos reboot, then talosctl upgrade --drain=false"
+  log "INFO" "Drain mode: talosctl upgrade drains the Kubernetes node before reboot"
   if ! is_true "${PRESERVE_NODE_ORDER}"; then
     log "INFO" "Node order is recalculated from current CNPG primary placement between upgrades"
   fi
@@ -858,57 +804,25 @@ upgrade_node() {
   log "INFO" "Factory URL: ${factory_url}"
   log "INFO" "Installer image: ${installer_image}"
 
-  log "INFO" "Waiting for Longhorn volumes to be healthy before draining ${node_name}"
+  log "INFO" "Waiting for Longhorn volumes to be healthy before upgrading ${node_name}"
   wait_for_condition "Longhorn volumes healthy before ${node_name}" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy
 
-  log "INFO" "Waiting for all CNPG clusters to be healthy before draining ${node_name}"
+  log "INFO" "Waiting for all CNPG clusters to be healthy before upgrading ${node_name}"
   wait_for_condition "CNPG clusters healthy before ${node_name}" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_clusters_healthy
 
-  log "INFO" "Waiting for CNPG drain prerequisites before draining ${node_name}"
+  log "INFO" "Waiting for CNPG drain prerequisites before upgrading ${node_name}"
   wait_for_condition "CNPG drain prerequisites for ${node_name}" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_node_drain_prereqs "${node_name}"
 
-  ensure_node_schedulable "${node_name}" "immediately before drain" || fatal "${node_name} is not schedulable immediately before drain; refusing to continue"
-  cordon_node "${node_name}"
-
-  if ! longhorn_volumes_healthy; then
-    log "ERROR" "Longhorn became unhealthy after cordoning ${node_name}; Talos upgrade was not started"
-    log "WARN" "Uncordoning ${node_name} after failed final pre-drain Longhorn check"
-    uncordon_node "${node_name}" || log "WARN" "Unable to uncordon ${node_name}; inspect manually"
-    return 1
-  fi
-  if ! cnpg_clusters_healthy; then
-    log "ERROR" "CNPG became unhealthy after cordoning ${node_name}; Talos upgrade was not started"
-    log "WARN" "Uncordoning ${node_name} after failed final pre-drain CNPG check"
-    uncordon_node "${node_name}" || log "WARN" "Unable to uncordon ${node_name}; inspect manually"
-    return 1
-  fi
-  if ! cnpg_node_drain_prereqs "${node_name}"; then
-    log "ERROR" "CNPG drain prerequisites changed after cordoning ${node_name}; Talos upgrade was not started"
-    log "WARN" "Uncordoning ${node_name} after failed final CNPG drain prerequisite check"
-    uncordon_node "${node_name}" || log "WARN" "Unable to uncordon ${node_name}; inspect manually"
-    return 1
-  fi
-
-  if ! drain_node "${node_name}"; then
-    log "ERROR" "Kubernetes drain failed for ${node_name}; Talos upgrade was not started"
-    log "WARN" "Uncordoning ${node_name} after failed drain"
-    uncordon_node "${node_name}" || log "WARN" "Unable to uncordon ${node_name}; inspect manually"
-    log "INFO" "Waiting for Longhorn and CNPG recovery after failed drain"
-    wait_for_condition "Longhorn volumes healthy after failed drain on ${node_name}" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy || log "WARN" "Longhorn did not recover before timeout after failed drain on ${node_name}"
-    wait_for_condition "CNPG clusters healthy after failed drain on ${node_name}" "${CNPG_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" cnpg_clusters_healthy || log "WARN" "CNPG did not recover before timeout after failed drain on ${node_name}"
-    return 1
-  fi
+  ensure_node_schedulable "${node_name}" "immediately before talosctl upgrade" || fatal "${node_name} is not schedulable immediately before talosctl upgrade; refusing to continue"
 
   log "INFO" "Running talosctl upgrade on ${node_name}"
   if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=false"
-    uncordon_node "${node_name}"
+    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=true --drain-timeout ${DRAIN_TIMEOUT}"
     log "INFO" "[dry-run] Skipping Talos upgrade and post-upgrade waits for ${node_name}"
     return 0
   else
-    if ! talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=false; then
-      log "ERROR" "Talos upgrade failed for ${node_name} after a successful Kubernetes drain"
-      log "ERROR" "Leaving ${node_name} cordoned for inspection; uncordon manually only after confirming node and workload state"
+    if ! talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=true --drain-timeout "${DRAIN_TIMEOUT}"; then
+      log "ERROR" "Talos upgrade failed for ${node_name}"
       return 1
     fi
   fi
@@ -922,11 +836,6 @@ upgrade_node() {
   log "INFO" "Waiting for Kubernetes Ready and version ${TARGET_VERSION} on ${node_name}"
   if ! wait_for_condition "Kubernetes Ready + version on ${node_name}" "${KUBE_READY_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" node_ready_and_version "${node_name}" "${TARGET_VERSION}"; then
     log "ERROR" "Leaving ${node_name} cordoned because Kubernetes Ready/version did not recover in time"
-    return 1
-  fi
-
-  if ! uncordon_node "${node_name}"; then
-    log "ERROR" "Unable to uncordon ${node_name}; inspect manually before continuing"
     return 1
   fi
 
