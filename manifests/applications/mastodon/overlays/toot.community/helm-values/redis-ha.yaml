@@ -5,3 +5,10 @@ redis:
       memory: 2Gi
     limits:
       memory: 4Gi
+
+haproxy:
+  deploymentStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
