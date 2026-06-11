@@ -514,7 +514,10 @@ vpas:
       name: mastodon-remove-preview-cards
     resourcePolicy:
       containerPolicies:
+        # bursty cleanup; floor the limit so VPA can't shrink it below peak -> OOM
         - containerName: "*"
+          minAllowed:
+            memory: 2Gi
   - name: mastodon-db-migrate-post-vpa
     namespace: microblog-network
     targetRef:
