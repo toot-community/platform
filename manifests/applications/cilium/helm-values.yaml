@@ -16,6 +16,7 @@ kubeProxyReplacement: true
 
 k8s:
   requireIPv4PodCIDR: true
+  requireIPv6PodCIDR: true
 
 securityContext:
   capabilities:
@@ -51,5 +52,12 @@ policyAuditMode: false
   
 ipv4:
   enabled: true
+
+ipv6:
+  enabled: true
+
+enableIPv6Masquerade: true
+
+rollOutCiliumPods: true
 
 mtu: 1350
