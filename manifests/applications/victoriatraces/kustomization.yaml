@@ -7,7 +7,7 @@ resources:
 
 helmCharts:
   - name: victoria-traces-single
-    version: "0.1.7"
+    version: "0.1.8"
     releaseName: vt
     namespace: victoriatraces
     valuesFile: helm-values.yaml
