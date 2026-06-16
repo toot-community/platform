@@ -1,0 +1,46 @@
+# cert-manager ACME issuer using Cloudflare DNS-01 (port 80/HTTP-01 is not reachable
+# through the NodePort/DNAT setup). The Cloudflare API token is synced from Vault into
+# the `cloudflare-api-token` secret in this namespace.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: letsencrypt-dns
+  namespace: stalwart
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: jorijn@jorijn.com
+    privateKeySecretRef:
+      name: letsencrypt-dns-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token
+              key: api-token
+---
+# Single SAN certificate covering the mail FQDN and the service/autoconfig hostnames.
+# The resulting `stalwart-tls` secret is mounted into the Stalwart pods at
+# /etc/stalwart/certs and referenced from config.toml.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: stalwart-tls
+  namespace: stalwart
+spec:
+  secretName: stalwart-tls
+  duration: 2160h    # 90d
+  renewBefore: 720h  # 30d
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  dnsNames:
+    - mail.jorijn.com
+    - imap.jorijn.com
+    - smtp.jorijn.com
+    - autoconfig.jorijn.com
+    - autodiscover.jorijn.com
+    - mta-sts.jorijn.com
+  issuerRef:
+    name: letsencrypt-dns
+    kind: Issuer

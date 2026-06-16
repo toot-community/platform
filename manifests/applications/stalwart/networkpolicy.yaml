@@ -1,0 +1,50 @@
+# Default-deny ingress for the namespace, then allow (a) all intra-namespace traffic
+# so CloudNativePG replication and redis-ha sentinel/haproxy keep working, and
+# (b) external clients to reach the Stalwart mail/web listeners.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: stalwart
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: stalwart
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: stalwart
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stalwart-listeners
+  namespace: stalwart
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: stalwart
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - { port: 25, protocol: TCP }
+        - { port: 465, protocol: TCP }
+        - { port: 587, protocol: TCP }
+        - { port: 143, protocol: TCP }
+        - { port: 993, protocol: TCP }
+        - { port: 110, protocol: TCP }
+        - { port: 995, protocol: TCP }
+        - { port: 4190, protocol: TCP }
+        - { port: 443, protocol: TCP }

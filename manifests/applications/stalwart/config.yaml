@@ -1,0 +1,108 @@
+# Stalwart bootstrap configuration, mounted read-only at /etc/stalwart/config.toml.
+#
+# In Stalwart v0.16+ only this small on-disk file is local; domains, accounts, DKIM
+# keys, spam rules and mail-routing live in the data store and are managed via the
+# admin UI (:443) or `stalwart-cli` after first boot (see INSTALL.md).
+#
+# IMPORTANT: %{env:...}% / %{file:...}% macros are only expanded in LOCAL config keys
+# (this file). Anything needing a secret or per-node value must therefore live here.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: stalwart-config
+  namespace: stalwart
+stringData:
+  config.toml: |
+    [server]
+    hostname = "mail.jorijn.com"
+
+    # --- Listeners ---------------------------------------------------------
+    [server.listener."smtp"]
+    bind = ["[::]:25"]
+    protocol = "smtp"
+
+    [server.listener."submission"]
+    bind = ["[::]:587"]
+    protocol = "smtp"
+
+    [server.listener."submissions"]
+    bind = ["[::]:465"]
+    protocol = "smtp"
+    tls.implicit = true
+
+    [server.listener."imap"]
+    bind = ["[::]:143"]
+    protocol = "imap"
+
+    [server.listener."imaptls"]
+    bind = ["[::]:993"]
+    protocol = "imap"
+    tls.implicit = true
+
+    [server.listener."pop3"]
+    bind = ["[::]:110"]
+    protocol = "pop3"
+
+    [server.listener."pop3s"]
+    bind = ["[::]:995"]
+    protocol = "pop3"
+    tls.implicit = true
+
+    [server.listener."sieve"]
+    bind = ["[::]:4190"]
+    protocol = "managesieve"
+
+    [server.listener."https"]
+    bind = ["[::]:443"]
+    protocol = "http"
+    tls.implicit = true
+
+    # Internal management/health endpoint (used by probes; not exposed via NodePort).
+    [server.listener."management"]
+    bind = ["[::]:8080"]
+    protocol = "http"
+
+    # --- TLS (cert-manager-issued cert mounted from the stalwart-tls secret) ---
+    [certificate."default"]
+    cert = "%{file:/etc/stalwart/certs/tls.crt}%"
+    private-key = "%{file:/etc/stalwart/certs/tls.key}%"
+    default = true
+
+    # --- Storage routing ---------------------------------------------------
+    [storage]
+    data = "postgresql"
+    blob = "r2"
+    fts = "postgresql"
+    lookup = "redis"
+    directory = "internal"
+
+    [store."postgresql"]
+    type = "postgresql"
+    host = "%{env:PG_HOST}%"
+    port = 5432
+    database = "%{env:PG_DATABASE}%"
+    user = "%{env:PG_USER}%"
+    password = "%{env:PG_PASSWORD}%"
+    [store."postgresql".tls]
+    enable = true
+    # CNPG uses a private CA; encrypt in transit without wiring its CA into Stalwart.
+    allow-invalid-certs = true
+
+    [store."r2"]
+    type = "s3"
+    bucket = "stalwart-blobs"
+    region = "auto"
+    endpoint = "%{env:R2_ENDPOINT}%"
+    access-key = "%{env:R2_ACCESS_KEY}%"
+    secret-key = "%{env:R2_SECRET_KEY}%"
+
+    [store."redis"]
+    type = "redis"
+    urls = "%{env:REDIS_URL}%"
+
+    # --- Clustering --------------------------------------------------------
+    # node-id is the StatefulSet pod ordinal and must be unique per replica.
+    # The cluster coordinator (Redis pub/sub) is enabled from the admin UI after
+    # first boot, as coordinator/membership settings live in the data store.
+    [cluster]
+    node-id = "%{env:NODE_ID}%"

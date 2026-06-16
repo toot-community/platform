@@ -1,0 +1,57 @@
+# redis-ha provides the in-memory lookup store and the pub/sub channel Stalwart's
+# cluster coordinator uses to propagate cache invalidations between replicas.
+auth: true
+existingSecret: stalwart-redis
+authKey: auth
+
+hardAntiAffinity: true
+
+redis:
+  masterGroupName: stalwart
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 256Mi
+
+sentinel:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 64Mi
+
+exporter:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 64Mi
+  serviceMonitor:
+    enabled: true
+
+haproxy:
+  enabled: true
+  readOnly:
+    enabled: true
+  replicas: 3
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 64Mi
+  podDisruptionBudget:
+    maxUnavailable: 1
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+persistentVolume:
+  enabled: true
+  storageClass: local-path
+  size: 5Gi

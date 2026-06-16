@@ -10,6 +10,7 @@ resources:
   - descheduler.yaml
   - dex.yaml
   - n8n.yaml
+  - stalwart.yaml
   - elastic-operator.yaml
 
   - haproxy-onload.yaml

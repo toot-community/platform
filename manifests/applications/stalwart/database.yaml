@@ -1,0 +1,92 @@
+# Shared data/metadata store for the Stalwart cluster. All Stalwart replicas connect
+# to the same Postgres via the `database-rw` service (read-write, primary).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: database
+  namespace: stalwart
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.0
+  primaryUpdateStrategy: unsupervised
+  enablePDB: true
+
+  storage:
+    size: 20Gi
+    storageClass: local-path
+    resizeInUseVolumes: false
+  walStorage:
+    size: 10Gi
+    storageClass: local-path
+
+  monitoring:
+    enablePodMonitor: true
+
+  postgresql:
+    parameters:
+      # pgtune (oltp, ~512MB RAM, 1 CPU)
+      max_connections: "200"
+      shared_buffers: "128MB"
+      effective_cache_size: "384MB"
+      maintenance_work_mem: "32MB"
+      checkpoint_completion_target: "0.9"
+      wal_buffers: "3932kB"
+      default_statistics_target: "100"
+      random_page_cost: "1.1"
+      effective_io_concurrency: "200"
+      work_mem: "327kB"
+      huge_pages: "off"
+      min_wal_size: "1GB"
+      max_wal_size: "4GB"
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: database-backup
+
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: 100m
+    limits:
+      memory: "512Mi"
+
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: database-backup
+  namespace: stalwart
+spec:
+  # weekly base backup, Monday 06:00 UTC (WAL is archived continuously)
+  schedule: "0 0 6 * * 1"
+  backupOwnerReference: self
+  cluster:
+    name: database
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: database-backup
+  namespace: stalwart
+spec:
+  configuration:
+    endpointURL: https://0ae89288096e9795bb1a5d327d89aec5.r2.cloudflarestorage.com
+    destinationPath: s3://stalwart-cnpg-storage/
+    s3Credentials:
+      accessKeyId:
+        name: database-s3-credentials
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: database-s3-credentials
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+  retentionPolicy: "14d"

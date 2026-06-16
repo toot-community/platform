@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: stalwart
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - vault-auth.yaml
+  - secrets.yaml
+  - certificate.yaml
+  - database.yaml
+  - config.yaml
+  - statefulset.yaml
+  - service.yaml
+  - networkpolicy.yaml
+
+helmCharts:
+  - name: redis-ha
+    releaseName: redis-ha
+    version: 4.39.0
+    repo: https://dandydeveloper.github.io/charts
+    namespace: stalwart
+    valuesFile: redis-values.yaml
+
+images:
+  # Pin to the v0.16 minor series; Renovate appends the @sha256 digest on first PR.
+  - name: stalwartlabs/stalwart
+    newTag: "v0.16"
