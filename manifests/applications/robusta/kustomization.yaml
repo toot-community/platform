@@ -8,7 +8,7 @@ resources:
 
 helmCharts:
   - name: robusta
-    version: "0.40.0"
+    version: "0.42.0"
     releaseName: robusta
     namespace: robusta
     valuesFile: helm-values.yaml
@@ -16,8 +16,8 @@ helmCharts:
 
 images:
   - name: robustadev/robusta-runner
-    newTag: 0.40.0@sha256:c2b9cef052d2f64e6f1e3c1902d823baea5c83f51dd1c8d14a07ce858829e856
+    newTag: 0.42.0@sha256:40c9f7e30c8ea19ed8469177343fa43ac725794fc23e501d267e1e86e24d16ed
   - name: robustadev/holmes
-    newTag: 0.31.1@sha256:c44339b17eb4dce7f12b09f873e193b34ce583f4e5f957cf6f6b46690e1f54a2
+    newTag: 0.33.0@sha256:a85b34c4669c6bb5fe37a5a653fa51951a89d3522ba3183596d024266812c35c
   - name: robustadev/kubewatch
     newTag: v2.15.0@sha256:8502cd13f4c1e37cb6cc0ca949370d34037cce99c978086371e85407921ec322
