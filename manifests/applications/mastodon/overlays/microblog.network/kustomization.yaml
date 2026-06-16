@@ -15,7 +15,7 @@ helmCharts:
     additionalValuesFiles:
       - helm-values/redis-ha.yaml
     releaseName: redis-ha
-    version: 4.36.2
+    version: 4.39.0
     namespace: *namespace
     repo: https://dandydeveloper.github.io/charts
   - name: mastodon
