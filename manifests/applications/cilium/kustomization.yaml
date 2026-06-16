@@ -3,7 +3,7 @@ kind: Kustomization
 
 helmCharts:
   - name: cilium
-    version: "1.19.4"
+    version: "1.19.5"
     releaseName: cilium
     namespace: kube-system
     valuesFile: helm-values.yaml
