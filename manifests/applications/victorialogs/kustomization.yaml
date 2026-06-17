@@ -8,7 +8,7 @@ resources:
 
 helmCharts:
   - name: victoria-logs-single
-    version: "0.13.7"
+    version: "0.13.8"
     releaseName: vl
     namespace: victorialogs
     valuesFile: helm-values.yaml
