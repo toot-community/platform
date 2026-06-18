@@ -3,7 +3,7 @@ resources:
     cpu: 100m
     memory: 1Gi
   limits:
-    memory: 1Gi
+    memory: 4Gi
 
 varnish:
   size: 256m

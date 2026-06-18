@@ -683,3 +683,8 @@ vpas:
     resourcePolicy:
       containerPolicies:
         - containerName: "*"
+          controlledValues: RequestsOnly
+          minAllowed:
+            memory: 1Gi
+          maxAllowed:
+            memory: 2Gi
