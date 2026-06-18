@@ -1,9 +1,9 @@
 resources:
   requests:
     cpu: 100m
-    memory: 1Gi
+    memory: 2Gi
   limits:
-    memory: 1Gi
+    memory: 2Gi
 
 varnish:
   size: 256m

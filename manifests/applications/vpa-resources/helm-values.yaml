@@ -682,4 +682,9 @@ vpas:
       name: varnish-for-app
     resourcePolicy:
       containerPolicies:
+        # occasional OOM kills: floor the limit so VPA can't shrink it below
+        # peak (256m malloc cache + per-thread workspaces at thread_pool_max=2000
+        # + in-memory SHM). default RequestsAndLimits + 1:1 ratio -> OOM otherwise.
         - containerName: "*"
+          minAllowed:
+            memory: 2Gi
