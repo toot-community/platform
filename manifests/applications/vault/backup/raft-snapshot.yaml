@@ -23,7 +23,7 @@ spec:
           restartPolicy: OnFailure
           initContainers:
             - name: snapshot
-              image: hashicorp/vault:2.0.2@sha256:3fd53308acccd9e4e83fde3e6c6cf5b15e0f7fac1ff7510780b8b23f5e4c3de7
+              image: hashicorp/vault:2.0.3@sha256:a296a888b118615dc01d5f1a6846e6d4a7277946caaed5b447008fff5fe06b54
               securityContext:
                 capabilities:
                   add:
@@ -55,7 +55,7 @@ spec:
                   readOnly: true
           containers:
             - name: upload
-              image: amazon/aws-cli@sha256:017ee8e2aa180f47597daa31219991fbea9377645e55f8070aeaadb156573807
+              image: amazon/aws-cli@sha256:54bdf092e74eccfac364233f665138ad2a3eede2525528cb337825a38f9d67ff
               command:
                 - /bin/sh
                 - -c
