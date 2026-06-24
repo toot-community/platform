@@ -41,7 +41,7 @@ images:
   - name: ghcr.io/mastodon/mastodon-streaming
     newTag: "v4.6.0"
   - name: varnish
-    newTag: "9.0.3@sha256:47c2533928bb366d10c103e1c6c59ae124c5467414ec4ffae8187023c9f8754f"
+    newTag: "9.0.3@sha256:69773370657fcc3e7226dffc0bb2f836d222961c50558143b814e301cf4283e2"
  
 patches:
   - path: database-cluster.yaml
