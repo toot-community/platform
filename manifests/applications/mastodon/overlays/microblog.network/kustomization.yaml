@@ -35,9 +35,9 @@ helmCharts:
 
 images:
   - name: ghcr.io/mastodon/mastodon
-    newTag: "v4.6.0"
+    newTag: "v4.6.1@sha256:d95cf1697753c6919b804504cbc98a61e56da99eea40a226e0d5c1639cea21d5"
   - name: ghcr.io/mastodon/mastodon-streaming
-    newTag: "v4.6.0"
+    newTag: "v4.6.1@sha256:aa2fcd83528dcf0a7b0b2eb2052ef0f3b1fdb094ce1299fd9f20040e72e6b777"
   - name: varnish
     newTag: "9.0.3@sha256:69773370657fcc3e7226dffc0bb2f836d222961c50558143b814e301cf4283e2"
     
