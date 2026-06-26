@@ -5,6 +5,8 @@ hardAntiAffinity: true
 
 redis:
   masterGroupName: coop
+  config:
+    maxmemory-policy: "noeviction"
   resources:
     requests:
       cpu: 100m
