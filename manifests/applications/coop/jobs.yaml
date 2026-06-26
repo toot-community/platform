@@ -407,15 +407,102 @@ spec:
             - /bin/sh
             - -ec
             - |
-              set +e
-              output=$(node bin/create-org-and-user.js --name Coop --email admin@coop.local --website "$UI_URL" --firstName Admin --lastName User --password "$COOP_ADMIN_PASSWORD" 2>&1)
-              status=$?
-              set -e
-              echo "$output"
-              if [ "$status" -ne 0 ]; then
-                echo "$output" | grep -Eiq 'duplicate|already exists' && exit 0
-                exit "$status"
-              fi
+              node --input-type=module - <<'NODE'
+              import { uid } from 'uid';
+
+              import { kyselyOrgInsert } from './graphql/datasources/orgKyselyPersistence.js';
+              import { kyselyUserInsert } from './graphql/datasources/userKyselyPersistence.js';
+              import getBottle from './iocContainer/index.js';
+              import {
+                hashPassword,
+                UserRole,
+              } from './services/userManagementService/index.js';
+
+              const orgName = 'Coop';
+              const adminEmail = 'admin@coop.local';
+              const adminFirstName = 'Admin';
+              const adminLastName = 'User';
+
+              if (!process.env.COOP_ADMIN_PASSWORD) {
+                throw new Error('COOP_ADMIN_PASSWORD is required');
+              }
+
+              const bottle = await getBottle();
+              const container = bottle.container;
+              const db = container.KyselyPg;
+
+              try {
+                let org = await db
+                  .selectFrom('public.orgs')
+                  .select(['id', 'name', 'email'])
+                  .where('email', '=', adminEmail)
+                  .executeTakeFirst();
+
+                if (!org) {
+                  const orgId = uid();
+                  org = await kyselyOrgInsert({
+                    db,
+                    id: orgId,
+                    email: adminEmail,
+                    name: orgName,
+                    websiteUrl: process.env.UI_URL,
+                  });
+
+                  await container.SigningKeyPairService.createAndStoreSigningKeys(orgId);
+                  await container.ApiKeyService.createApiKey(
+                    orgId,
+                    'Main API Key',
+                    'Primary API key for organization',
+                    null,
+                  );
+                  await Promise.all([
+                    container.ModerationConfigService.createDefaultUserType(orgId),
+                    container.ModerationConfigService.upsertBuiltInActions(orgId),
+                    container.OrgCreationLogger.logOrgCreated(
+                      orgId,
+                      orgName,
+                      adminEmail,
+                      process.env.UI_URL,
+                    ),
+                    container.UserManagementService.upsertOrgDefaultUserInterfaceSettings({
+                      orgId,
+                    }),
+                    container.OrgSettingsService.upsertOrgDefaultSettings({ orgId }),
+                    container.ManualReviewToolService.upsertDefaultSettings({ orgId }),
+                  ]);
+                  console.log(`Created organization ${org.id}`);
+                } else {
+                  console.log(`Using existing organization ${org.id}`);
+                }
+
+                const existingUser = await db
+                  .selectFrom('public.users')
+                  .select(['id'])
+                  .where('email', '=', adminEmail)
+                  .executeTakeFirst();
+
+                if (!existingUser) {
+                  const password = await hashPassword(process.env.COOP_ADMIN_PASSWORD);
+                  const user = await kyselyUserInsert({
+                    db,
+                    id: uid(),
+                    orgId: org.id,
+                    email: adminEmail,
+                    password,
+                    firstName: adminFirstName,
+                    lastName: adminLastName,
+                    role: UserRole.ADMIN,
+                    approvedByAdmin: true,
+                    loginMethods: ['password'],
+                  });
+                  console.log(`Created admin user ${user.id}`);
+                } else {
+                  console.log(`Admin user already exists ${existingUser.id}`);
+                }
+              } finally {
+                await container.closeSharedResourcesForShutdown();
+              }
+              NODE
           envFrom:
             - configMapRef:
                 name: coop-env
