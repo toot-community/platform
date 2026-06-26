@@ -41,7 +41,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bridge
-          image: ghcr.io/jorijn/mastodon-coop-bridge@sha256:13014aa3d999b43e5e5535b0307f46f5897284d1f376ddb7d1ad61a5f40fd947
+          image: ghcr.io/jorijn/mastodon-coop-bridge@sha256:c6c98603dfc06436c1810644d96e575cb9b3c2ab28c5641f58d7724cc520b3a0
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
