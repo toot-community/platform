@@ -16,6 +16,10 @@ spec:
       - name: rack1
         members: 1
         placement: {}
+        agentResources:
+          requests:
+            cpu: 50m
+            memory: 10M
         resources:
           requests:
             cpu: 500m
