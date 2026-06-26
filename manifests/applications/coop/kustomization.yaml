@@ -4,10 +4,16 @@ namespace: coop
 
 resources:
   - namespace.yaml
+  - vault-auth.yaml
+  - coop-secrets.yaml
   - database.yaml
   - scylla.yaml
   - clickhouse-keeper.yaml
   - clickhouse.yaml
+  - configuration.yaml
+  - client-nginx.yaml
+  - app.yaml
+  - jobs.yaml
 
 helmCharts:
   - name: redis-ha

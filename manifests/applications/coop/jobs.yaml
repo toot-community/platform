@@ -1,0 +1,878 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: coop-scylla-keyspace
+  namespace: coop
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "18"
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: coop
+        app.kubernetes.io/component: scylla-keyspace
+        app.kubernetes.io/part-of: coop
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: coop-app
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-keyspace
+          image: scylladb/scylla:2026.1.3
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              for attempt in $(seq 1 60); do
+                if cqlsh "$SCYLLA_HOSTS" "$SCYLLA_PORT" -u "$SCYLLA_USERNAME" -p "$SCYLLA_PASSWORD" -e "SELECT release_version FROM system.local;" >/dev/null; then
+                  break
+                fi
+                sleep 5
+              done
+
+              cqlsh "$SCYLLA_HOSTS" "$SCYLLA_PORT" -u "$SCYLLA_USERNAME" -p "$SCYLLA_PASSWORD" -e "CREATE KEYSPACE IF NOT EXISTS item_investigation_service WITH replication = {'class': 'NetworkTopologyStrategy', 'datacenter1': 3};"
+          envFrom:
+            - configMapRef:
+                name: coop-env
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: coop-migrations
+  namespace: coop
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "20"
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: coop
+        app.kubernetes.io/component: migrations
+        app.kubernetes.io/part-of: coop
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: coop-app
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrations
+          image: ghcr.io/roostorg/coop-migrations@sha256:1d26d23e13c1577ec99dc65ad02f1e415e2599571f290da11a69ec81f5f9033d
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              for db in api-server-pg scylla clickhouse; do
+                npm run db:create -- --db "$db" --env prod
+                npm run db:update -- --db "$db" --env prod
+              done
+          envFrom:
+            - configMapRef:
+                name: coop-env
+          env:
+            - name: HOME
+              value: /tmp
+            - name: npm_config_cache
+              value: /tmp/.npm
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: host
+            - name: DATABASE_READ_ONLY_HOST
+              value: database-ro
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: port
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: dbname
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: user
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: password
+            - name: API_SERVER_DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: host
+            - name: API_SERVER_DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: port
+            - name: API_SERVER_DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: dbname
+            - name: API_SERVER_DATABASE_MAINTENANCE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: dbname
+            - name: API_SERVER_DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: user
+            - name: API_SERVER_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: password
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: coop-secrets
+                  key: CLICKHOUSE_PASSWORD
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: coop-seed-admin
+  namespace: coop
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: coop
+        app.kubernetes.io/component: seed-admin
+        app.kubernetes.io/part-of: coop
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: coop-app
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed-admin
+          image: ghcr.io/roostorg/coop-server@sha256:cf917c7e311c44cba4b67251eed0e7ae9e1da3164620989331ef2628e2c4d325
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              set +e
+              output=$(node bin/create-org-and-user.js --name Coop --email admin@coop.local --website "$UI_URL" --firstName Admin --lastName User --password "$COOP_ADMIN_PASSWORD" 2>&1)
+              status=$?
+              set -e
+              echo "$output"
+              if [ "$status" -ne 0 ]; then
+                echo "$output" | grep -Eiq 'duplicate|already exists' && exit 0
+                exit "$status"
+              fi
+          envFrom:
+            - configMapRef:
+                name: coop-env
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: host
+            - name: DATABASE_READ_ONLY_HOST
+              value: database-ro
+            - name: DATABASE_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: port
+            - name: DATABASE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: dbname
+            - name: DATABASE_USER
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: user
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: database-app
+                  key: password
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: coop-secrets
+                  key: SESSION_SECRET
+            - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: coop-secrets
+                  key: GRAPHQL_OPAQUE_SCALAR_SECRET
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: coop-secrets
+                  key: CLICKHOUSE_PASSWORD
+            - name: COOP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: coop-secrets
+                  key: COOP_ADMIN_PASSWORD
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: refresh-mrt-decisions
+  namespace: coop
+  labels:
+    app.kubernetes.io/name: coop
+    app.kubernetes.io/component: scheduled-job
+    app.kubernetes.io/part-of: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "35"
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coop
+            app.kubernetes.io/component: scheduled-job
+            app.kubernetes.io/part-of: coop
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: coop-app
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: ghcr.io/roostorg/coop-worker@sha256:d60ad1e769d92619ef96f34229cbcc99ebe8ebe3f007da7cf58c1cc3ba797b75
+              imagePullPolicy: IfNotPresent
+              command:
+                - /usr/bin/dumb-init
+                - --
+                - node
+                - bin/run-worker-or-job.js
+              args:
+                - RefreshMRTDecisionsMaterializedViewJob
+              envFrom:
+                - configMapRef:
+                    name: coop-env
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: host
+                - name: DATABASE_READ_ONLY_HOST
+                  value: database-ro
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: port
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: dbname
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: user
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+                - name: SESSION_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: SESSION_SECRET
+                - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: GRAPHQL_OPAQUE_SCALAR_SECRET
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: CLICKHOUSE_PASSWORD
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: run-user-rules
+  namespace: coop
+  labels:
+    app.kubernetes.io/name: coop
+    app.kubernetes.io/component: scheduled-job
+    app.kubernetes.io/part-of: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "35"
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coop
+            app.kubernetes.io/component: scheduled-job
+            app.kubernetes.io/part-of: coop
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: coop-app
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: ghcr.io/roostorg/coop-worker@sha256:d60ad1e769d92619ef96f34229cbcc99ebe8ebe3f007da7cf58c1cc3ba797b75
+              imagePullPolicy: IfNotPresent
+              command:
+                - /usr/bin/dumb-init
+                - --
+                - node
+                - bin/run-worker-or-job.js
+              args:
+                - RunUserRulesJob
+              envFrom:
+                - configMapRef:
+                    name: coop-env
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: host
+                - name: DATABASE_READ_ONLY_HOST
+                  value: database-ro
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: port
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: dbname
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: user
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+                - name: SESSION_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: SESSION_SECRET
+                - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: GRAPHQL_OPAQUE_SCALAR_SECRET
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: CLICKHOUSE_PASSWORD
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: refresh-user-scores-cache
+  namespace: coop
+  labels:
+    app.kubernetes.io/name: coop
+    app.kubernetes.io/component: scheduled-job
+    app.kubernetes.io/part-of: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "35"
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coop
+            app.kubernetes.io/component: scheduled-job
+            app.kubernetes.io/part-of: coop
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: coop-app
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: ghcr.io/roostorg/coop-worker@sha256:d60ad1e769d92619ef96f34229cbcc99ebe8ebe3f007da7cf58c1cc3ba797b75
+              imagePullPolicy: IfNotPresent
+              command:
+                - /usr/bin/dumb-init
+                - --
+                - node
+                - bin/run-worker-or-job.js
+              args:
+                - RefreshUserScoresCacheJob
+              envFrom:
+                - configMapRef:
+                    name: coop-env
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: host
+                - name: DATABASE_READ_ONLY_HOST
+                  value: database-ro
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: port
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: dbname
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: user
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+                - name: SESSION_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: SESSION_SECRET
+                - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: GRAPHQL_OPAQUE_SCALAR_SECRET
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: CLICKHOUSE_PASSWORD
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: retry-failed-ncmec-decisions
+  namespace: coop
+  labels:
+    app.kubernetes.io/name: coop
+    app.kubernetes.io/component: scheduled-job
+    app.kubernetes.io/part-of: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "35"
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coop
+            app.kubernetes.io/component: scheduled-job
+            app.kubernetes.io/part-of: coop
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: coop-app
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: ghcr.io/roostorg/coop-worker@sha256:d60ad1e769d92619ef96f34229cbcc99ebe8ebe3f007da7cf58c1cc3ba797b75
+              imagePullPolicy: IfNotPresent
+              command:
+                - /usr/bin/dumb-init
+                - --
+                - node
+                - bin/run-worker-or-job.js
+              args:
+                - RetryFailedNcmecDecisionsJob
+              envFrom:
+                - configMapRef:
+                    name: coop-env
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: host
+                - name: DATABASE_READ_ONLY_HOST
+                  value: database-ro
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: port
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: dbname
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: user
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+                - name: SESSION_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: SESSION_SECRET
+                - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: GRAPHQL_OPAQUE_SCALAR_SECRET
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: CLICKHOUSE_PASSWORD
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: detect-rule-pass-rate-anomalies
+  namespace: coop
+  labels:
+    app.kubernetes.io/name: coop
+    app.kubernetes.io/component: scheduled-job
+    app.kubernetes.io/part-of: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "35"
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coop
+            app.kubernetes.io/component: scheduled-job
+            app.kubernetes.io/part-of: coop
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: coop-app
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: job
+              image: ghcr.io/roostorg/coop-worker@sha256:d60ad1e769d92619ef96f34229cbcc99ebe8ebe3f007da7cf58c1cc3ba797b75
+              imagePullPolicy: IfNotPresent
+              command:
+                - /usr/bin/dumb-init
+                - --
+                - node
+                - bin/run-worker-or-job.js
+              args:
+                - DetectRulePassRateAnomaliesJob
+              envFrom:
+                - configMapRef:
+                    name: coop-env
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DATABASE_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: host
+                - name: DATABASE_READ_ONLY_HOST
+                  value: database-ro
+                - name: DATABASE_PORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: port
+                - name: DATABASE_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: dbname
+                - name: DATABASE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: user
+                - name: DATABASE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: database-app
+                      key: password
+                - name: SESSION_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: SESSION_SECRET
+                - name: GRAPHQL_OPAQUE_SCALAR_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: GRAPHQL_OPAQUE_SCALAR_SECRET
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: coop-secrets
+                      key: CLICKHOUSE_PASSWORD
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}

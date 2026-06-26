@@ -17,6 +17,17 @@ spec:
         name: keeper
         namespace: coop
         serviceType: replicas
+    users:
+      coop/profile: default
+      coop/quota: default
+      coop/access_management: "1"
+      coop/networks/ip:
+        - "::/0"
+      coop/password:
+        valueFrom:
+          secretKeyRef:
+            name: coop-secrets
+            key: CLICKHOUSE_PASSWORD
     clusters:
       - name: analytics
         layout:
