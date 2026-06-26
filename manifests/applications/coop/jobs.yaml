@@ -114,7 +114,9 @@ spec:
                 sleep 5
               done
 
-              clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --query "CREATE DATABASE IF NOT EXISTS analytics"
+              for database in analytics ACTION_STATISTICS_SERVICE MANUAL_REVIEW_TOOL NCMEC_SERVICE REPORTING_SERVICE RULE_ANOMALY_DETECTION_SERVICE USER_STATISTICS_SERVICE; do
+                clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --query "CREATE DATABASE IF NOT EXISTS ${database} ON CLUSTER analytics ENGINE=Replicated"
+              done
           envFrom:
             - configMapRef:
                 name: coop-env
@@ -174,6 +176,9 @@ spec:
             - /bin/sh
             - -ec
             - |
+              find build/scripts/clickhouse -type f -name '*.sql' -exec sed -i 's/ENGINE = MergeTree/ENGINE = ReplicatedMergeTree/g' {} +
+              sed -i 's/ENGINE = MergeTree/ENGINE = ReplicatedMergeTree/g' build/configs/clickhouse.js
+
               for db in api-server-pg scylla clickhouse; do
                 npm run db:update -- --db "$db" --env prod
               done
