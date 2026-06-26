@@ -46,6 +46,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: coop-env
+          env:
+            - name: HOME
+              value: /tmp
+            - name: SHIV_ROOT
+              value: /tmp/.shiv
           resources:
             requests:
               cpu: 100m
@@ -58,6 +63,12 @@ spec:
               drop:
                 - ALL
             readOnlyRootFilesystem: false
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: batch/v1
 kind: Job
