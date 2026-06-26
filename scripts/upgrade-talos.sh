@@ -16,6 +16,8 @@ set -euo pipefail
 #   LONGHORN_TIMEOUT_SECONDS    timeout waiting for Longhorn volumes (default: 3600)
 #   CNPG_TIMEOUT_SECONDS        timeout waiting for CNPG clusters (default: 3600)
 #   DRAIN_TIMEOUT               timeout passed to talosctl upgrade --drain-timeout (default: 30m)
+#   TALOS_PRE_PULL_TIMEOUT      external timeout for installer image pre-pull (default: 15m)
+#   TALOS_UPGRADE_COMMAND_TIMEOUT external timeout for the whole talosctl upgrade command (default: 75m)
 #   CHECK_INTERVAL_SECONDS      poll interval (default: 10)
 #   PRESERVE_NODE_ORDER         keep input node order instead of sorting by CNPG primary count (default: false)
 
@@ -26,6 +28,8 @@ KUBE_READY_TIMEOUT_SECONDS="${KUBE_READY_TIMEOUT_SECONDS:-${NODE_READY_TIMEOUT_S
 LONGHORN_TIMEOUT_SECONDS="${LONGHORN_TIMEOUT_SECONDS:-3600}"
 CNPG_TIMEOUT_SECONDS="${CNPG_TIMEOUT_SECONDS:-3600}"
 DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-30m}"
+TALOS_PRE_PULL_TIMEOUT="${TALOS_PRE_PULL_TIMEOUT:-15m}"
+TALOS_UPGRADE_COMMAND_TIMEOUT="${TALOS_UPGRADE_COMMAND_TIMEOUT:-75m}"
 CHECK_INTERVAL_SECONDS="${CHECK_INTERVAL_SECONDS:-10}"
 FACTORY_BASE="${FACTORY_BASE:-https://factory.talos.dev}"
 PRESERVE_NODE_ORDER="${PRESERVE_NODE_ORDER:-false}"
@@ -60,6 +64,8 @@ Environment:
   LONGHORN_TIMEOUT_SECONDS        timeout waiting for Longhorn health (default: 3600)
   CNPG_TIMEOUT_SECONDS            timeout waiting for all CNPG clusters (default: 3600)
   DRAIN_TIMEOUT                   timeout passed to talosctl upgrade --drain-timeout (default: 30m)
+  TALOS_PRE_PULL_TIMEOUT          external timeout for installer image pre-pull (default: 15m)
+  TALOS_UPGRADE_COMMAND_TIMEOUT   external timeout for the whole talosctl upgrade command (default: 75m)
   CHECK_INTERVAL_SECONDS          polling interval (default: 10)
   PRESERVE_NODE_ORDER             keep input node order instead of sorting by CNPG primary count (default: false)
 
@@ -189,6 +195,95 @@ wait_for_condition() {
   done
 }
 
+duration_to_seconds() {
+  local duration="$1"
+  local number unit
+
+  if [[ ! "${duration}" =~ ^([0-9]+)([smh]?)$ ]]; then
+    echo "Invalid duration '${duration}' (use seconds, or suffix with s, m, h)" >&2
+    return 1
+  fi
+
+  number="${BASH_REMATCH[1]}"
+  unit="${BASH_REMATCH[2]}"
+
+  if ((number <= 0)); then
+    echo "Invalid duration '${duration}' (must be greater than zero)" >&2
+    return 1
+  fi
+
+  case "${unit}" in
+    ""|s)
+      echo "${number}"
+      ;;
+    m)
+      echo $((number * 60))
+      ;;
+    h)
+      echo $((number * 3600))
+      ;;
+  esac
+}
+
+format_command() {
+  local arg rendered
+  rendered=""
+
+  for arg in "$@"; do
+    if [[ -z "${rendered}" ]]; then
+      rendered="${arg}"
+    else
+      rendered+=" ${arg}"
+    fi
+  done
+
+  printf '%s\n' "${rendered}"
+}
+
+run_with_timeout() {
+  local timeout="$1"
+  shift
+
+  local timeout_seconds marker cmd_pid watchdog_pid status
+  if ! timeout_seconds=$(duration_to_seconds "${timeout}"); then
+    return 2
+  fi
+
+  marker=$(mktemp "${TMPDIR:-/tmp}/upgrade-talos-timeout.XXXXXX")
+  rm -f "${marker}"
+
+  "$@" &
+  cmd_pid=$!
+
+  (
+    sleep "${timeout_seconds}"
+    if kill -0 "${cmd_pid}" 2>/dev/null; then
+      printf 'Command timed out after %s: %s\n' "${timeout}" "$(format_command "$@")" >&2
+      : >"${marker}"
+      kill -TERM "${cmd_pid}" 2>/dev/null || true
+      sleep 5
+      kill -KILL "${cmd_pid}" 2>/dev/null || true
+    fi
+  ) &
+  watchdog_pid=$!
+
+  set +e
+  wait "${cmd_pid}"
+  status=$?
+  set -e
+
+  kill "${watchdog_pid}" 2>/dev/null || true
+  wait "${watchdog_pid}" 2>/dev/null || true
+
+  if [[ -e "${marker}" ]]; then
+    rm -f "${marker}"
+    return 124
+  fi
+
+  rm -f "${marker}"
+  return "${status}"
+}
+
 extract_node_ip() {
   jq -r '
     (.status.addresses // []) as $addrs
@@ -220,9 +315,83 @@ extract_schematic_id() {
   ' <<<"$1"
 }
 
+node_is_control_plane() {
+  jq -e '
+    (.metadata.labels // {}) as $labels |
+    ($labels | has("node-role.kubernetes.io/control-plane")) or
+    ($labels | has("node-role.kubernetes.io/master"))
+  ' <<<"$1" >/dev/null
+}
+
+control_plane_endpoint_from_nodes_json() {
+  local require_ready="$1"
+  local nodes_json="$2"
+
+  jq -r --arg require_ready "${require_ready}" '
+    def is_control_plane:
+      (.metadata.labels // {}) as $labels
+      | (($labels | has("node-role.kubernetes.io/control-plane")) or ($labels | has("node-role.kubernetes.io/master")));
+
+    def node_ip:
+      (.status.addresses // []) as $addrs
+      | if ($addrs | type) == "array" then
+          (
+            [$addrs[]? | select(type=="object") | select(.type=="InternalIP") | .address][0]
+            // [$addrs[]? | select(type=="object") | select(.type=="ExternalIP") | .address][0]
+          )
+        elif ($addrs | type) == "object" then
+          $addrs.InternalIP // $addrs.ExternalIP
+        else
+          ""
+        end
+        // "";
+
+    [
+      .items[]?
+      | select(is_control_plane)
+      | if $require_ready == "true" then
+          select(([.status.conditions[]? | select(.type=="Ready") | .status][0] // "") == "True")
+        else
+          .
+        end
+      | node_ip
+      | select(. != "")
+    ][0] // ""
+  ' <<<"${nodes_json}"
+}
+
+select_talos_upgrade_endpoint() {
+  local node_name="$1"
+  local node_ip="$2"
+  local node_json="$3"
+
+  if node_is_control_plane "${node_json}"; then
+    printf '%s\n' "${node_ip}"
+    return 0
+  fi
+
+  local nodes_json endpoint
+  if ! nodes_json=$(kubectl get nodes -o json 2>/dev/null); then
+    echo "Unable to query nodes to select a control-plane Talos endpoint for worker ${node_name}" >&2
+    return 1
+  fi
+
+  endpoint=$(control_plane_endpoint_from_nodes_json "true" "${nodes_json}")
+  if [[ -z "${endpoint}" ]]; then
+    endpoint=$(control_plane_endpoint_from_nodes_json "false" "${nodes_json}")
+  fi
+
+  if [[ -z "${endpoint}" ]]; then
+    echo "Unable to find a control-plane node IP for worker ${node_name}; talosctl upgrade --drain needs kubeconfig from a control-plane endpoint" >&2
+    return 1
+  fi
+
+  printf '%s\n' "${endpoint}"
+}
+
 talos_api_ready() {
   local node_ip="$1"
-  talosctl -n "${node_ip}" version >/dev/null
+  talosctl -e "${node_ip}" -n "${node_ip}" version >/dev/null
 }
 
 extract_version_number() {
@@ -248,7 +417,7 @@ resolve_installer_image() {
   mc_image=""
   # The machineconfig spec can be a JSON string or object; jq -r .spec normalizes both.
   # The config may contain multiple YAML documents; use yq ea to select the one with machine.install.image
-  mc_image=$(talosctl -n "${node_ip}" get machineconfig -o json 2>/dev/null \
+  mc_image=$(talosctl -e "${node_ip}" -n "${node_ip}" get machineconfig -o json 2>/dev/null \
     | jq -r '.spec' 2>/dev/null \
     | yq ea 'select(.machine.install.image) | .machine.install.image' 2>/dev/null \
     || true)
@@ -574,6 +743,9 @@ print_upgrade_plan() {
   log "INFO" "Target Talos version: ${TARGET_VERSION}"
   log "INFO" "Dry-run mode: ${DRY_RUN}"
   log "INFO" "Drain mode: talosctl upgrade drains the Kubernetes node before reboot"
+  log "INFO" "Talos endpoint mode: direct for control-plane targets; control-plane endpoint for worker drain"
+  log "INFO" "Installer pre-pull timeout: ${TALOS_PRE_PULL_TIMEOUT}"
+  log "INFO" "talosctl upgrade command timeout: ${TALOS_UPGRADE_COMMAND_TIMEOUT}"
   if ! is_true "${PRESERVE_NODE_ORDER}"; then
     log "INFO" "Node order is recalculated from current CNPG primary placement between upgrades"
   fi
@@ -671,6 +843,25 @@ upgrade_node() {
   log "INFO" "Factory URL: ${factory_url}"
   log "INFO" "Installer image: ${installer_image}"
 
+  local upgrade_endpoint
+  if ! upgrade_endpoint=$(select_talos_upgrade_endpoint "${node_name}" "${node_ip}" "${node_json}"); then
+    fatal "Failed to select Talos endpoint for ${node_name}"
+  fi
+
+  local -a pre_pull_cmd upgrade_cmd
+  pre_pull_cmd=(talosctl -e "${node_ip}" -n "${node_ip}" image pull --namespace system "${installer_image}")
+  upgrade_cmd=(talosctl -e "${upgrade_endpoint}" -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=true --drain-timeout "${DRAIN_TIMEOUT}" --progress plain)
+
+  log "INFO" "Pre-pulling installer image on ${node_name} using direct Talos endpoint ${node_ip}"
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    log "INFO" "[dry-run] run_with_timeout ${TALOS_PRE_PULL_TIMEOUT} $(format_command "${pre_pull_cmd[@]}")"
+  else
+    if ! run_with_timeout "${TALOS_PRE_PULL_TIMEOUT}" "${pre_pull_cmd[@]}"; then
+      log "ERROR" "Installer image pre-pull failed for ${node_name}"
+      return 1
+    fi
+  fi
+
   log "INFO" "Waiting for Longhorn volumes to be healthy before upgrading ${node_name}"
   wait_for_condition "Longhorn volumes healthy before ${node_name}" "${LONGHORN_TIMEOUT_SECONDS}" "${CHECK_INTERVAL_SECONDS}" longhorn_volumes_healthy
 
@@ -679,13 +870,18 @@ upgrade_node() {
 
   ensure_node_schedulable "${node_name}" "immediately before talosctl upgrade" || fatal "${node_name} is not schedulable immediately before talosctl upgrade; refusing to continue"
 
-  log "INFO" "Running talosctl upgrade on ${node_name}"
+  if [[ "${upgrade_endpoint}" == "${node_ip}" ]]; then
+    log "INFO" "Running talosctl upgrade on ${node_name} using direct Talos endpoint ${upgrade_endpoint}"
+  else
+    log "INFO" "Running talosctl upgrade on ${node_name} using control-plane Talos endpoint ${upgrade_endpoint}"
+  fi
+
   if [[ "${DRY_RUN}" == "true" ]]; then
-    log "INFO" "[dry-run] talosctl -n ${node_ip} upgrade --image ${installer_image} --wait --timeout ${UPGRADE_TIMEOUT} --drain=true --drain-timeout ${DRAIN_TIMEOUT}"
+    log "INFO" "[dry-run] run_with_timeout ${TALOS_UPGRADE_COMMAND_TIMEOUT} $(format_command "${upgrade_cmd[@]}")"
     log "INFO" "[dry-run] Skipping Talos upgrade and post-upgrade waits for ${node_name}"
     return 0
   else
-    if ! talosctl -n "${node_ip}" upgrade --image "${installer_image}" --wait --timeout "${UPGRADE_TIMEOUT}" --drain=true --drain-timeout "${DRAIN_TIMEOUT}"; then
+    if ! run_with_timeout "${TALOS_UPGRADE_COMMAND_TIMEOUT}" "${upgrade_cmd[@]}"; then
       log "ERROR" "Talos upgrade failed for ${node_name}"
       return 1
     fi
