@@ -33,7 +33,7 @@ spec:
             fsGroup: 101
           containers:
             - name: clickhouse-keeper
-              image: clickhouse/clickhouse-keeper:24.3
+              image: clickhouse/clickhouse-keeper:25.8
               imagePullPolicy: IfNotPresent
               resources:
                 requests:
