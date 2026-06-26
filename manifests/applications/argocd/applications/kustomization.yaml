@@ -7,6 +7,7 @@ resources:
   - cert-manager.yaml
   - cilium.yaml
   - clickhouse-operator.yaml
+  - coop.yaml
   - cloudnative-pg.yaml
   - descheduler.yaml
   - dex.yaml
