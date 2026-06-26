@@ -1,0 +1,54 @@
+apiVersion: clickhouse-keeper.altinity.com/v1
+kind: ClickHouseKeeperInstallation
+metadata:
+  name: keeper
+  namespace: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  defaults:
+    storageManagement:
+      provisioner: Operator
+      reclaimPolicy: Retain
+    templates:
+      podTemplate: keeper
+      dataVolumeClaimTemplate: keeper-data
+  configuration:
+    clusters:
+      - name: keeper
+        pdbManaged: "true"
+        pdbMaxUnavailable: 1
+        layout:
+          replicasCount: 3
+  templates:
+    podTemplates:
+      - name: keeper
+        podDistribution:
+          - type: ShardAntiAffinity
+          - type: MaxNumberPerNode
+            number: 1
+            topologyKey: kubernetes.io/hostname
+        spec:
+          securityContext:
+            fsGroup: 101
+          containers:
+            - name: clickhouse-keeper
+              image: clickhouse/clickhouse-keeper:24.3
+              imagePullPolicy: IfNotPresent
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 512Mi
+    volumeClaimTemplates:
+      - name: keeper-data
+        provisioner: Operator
+        reclaimPolicy: Retain
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          storageClassName: local-path
+          resources:
+            requests:
+              storage: 5Gi

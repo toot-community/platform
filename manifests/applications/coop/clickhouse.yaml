@@ -3,6 +3,8 @@ kind: ClickHouseInstallation
 metadata:
   name: clickhouse
   namespace: coop
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   defaults:
     templates:
@@ -10,14 +12,24 @@ spec:
       dataVolumeClaimTemplate: data-volume
       logVolumeClaimTemplate: log-volume
   configuration:
+    zookeeper:
+      keeper:
+        name: keeper
+        namespace: coop
+        serviceType: replicas
     clusters:
       - name: analytics
         layout:
           shardsCount: 1
-          replicasCount: 1
+          replicasCount: 3
   templates:
     podTemplates:
       - name: clickhouse
+        podDistribution:
+          - type: ShardAntiAffinity
+          - type: MaxNumberPerNode
+            number: 1
+            topologyKey: kubernetes.io/hostname
         spec:
           containers:
             - name: clickhouse

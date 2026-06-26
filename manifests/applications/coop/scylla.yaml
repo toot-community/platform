@@ -14,8 +14,16 @@ spec:
     name: datacenter1
     racks:
       - name: rack1
-        members: 1
-        placement: {}
+        members: 3
+        placement:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    scylla/cluster: scylla
+                    scylla/datacenter: datacenter1
+                    scylla/rack: rack1
+                topologyKey: kubernetes.io/hostname
         agentResources:
           requests:
             cpu: 50m

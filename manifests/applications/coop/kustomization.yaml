@@ -6,6 +6,7 @@ resources:
   - namespace.yaml
   - database.yaml
   - scylla.yaml
+  - clickhouse-keeper.yaml
   - clickhouse.yaml
 
 helmCharts:
