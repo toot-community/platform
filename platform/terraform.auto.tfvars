@@ -71,10 +71,15 @@ controlplane_nodes = {
 
 # --- Vault App Identities ---
 vault_apps = {
-  argocd            = { namespace = "argocd", audience = "vault" }
-  cloudflared       = { namespace = "cloudflare", audience = "vault" }
-  dex               = { namespace = "dex", audience = "vault" }
-  longhorn          = { namespace = "longhorn-system", audience = "vault" }
+  argocd      = { namespace = "argocd", audience = "vault" }
+  cloudflared = { namespace = "cloudflare", audience = "vault" }
+  dex         = { namespace = "dex", audience = "vault" }
+  longhorn    = { namespace = "longhorn-system", audience = "vault" }
+  mastodon-coop-bridge = {
+    namespace       = "mastodon-coop-bridge"
+    audience        = "vault"
+    service_account = "mastodon-coop-bridge"
+  }
   microblog-network = { namespace = "microblog-network", audience = "vault" }
   n8n               = { namespace = "n8n", audience = "vault" }
   robusta           = { namespace = "robusta", audience = "vault" }

@@ -17,6 +17,7 @@ resources:
   - haproxy-onload.yaml
   - longhorn.yaml
   - keda.yaml
+  - mastodon-coop-bridge.yaml
   - metrics-server.yaml
   - microblog-network.yaml
   - talos-ccm.yaml
