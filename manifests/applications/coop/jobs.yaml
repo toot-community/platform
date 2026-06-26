@@ -108,14 +108,14 @@ spec:
             - -ec
             - |
               for attempt in $(seq 1 60); do
-                if clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null; then
+                if clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --allow_experimental_database_replicated=1 --query "SELECT 1" >/dev/null; then
                   break
                 fi
                 sleep 5
               done
 
               for database in analytics ACTION_STATISTICS_SERVICE MANUAL_REVIEW_TOOL NCMEC_SERVICE REPORTING_SERVICE RULE_ANOMALY_DETECTION_SERVICE USER_STATISTICS_SERVICE; do
-                clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --query "CREATE DATABASE IF NOT EXISTS ${database} ON CLUSTER analytics ENGINE=Replicated"
+                clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --allow_experimental_database_replicated=1 --query "CREATE DATABASE IF NOT EXISTS ${database} ON CLUSTER analytics ENGINE=Replicated('/clickhouse/databases/${database}', '{shard}', '{replica}')"
               done
           envFrom:
             - configMapRef:
@@ -263,7 +263,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-            readOnlyRootFilesystem: true
+            readOnlyRootFilesystem: false
           volumeMounts:
             - name: tmp
               mountPath: /tmp
