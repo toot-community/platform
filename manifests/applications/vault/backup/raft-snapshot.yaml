@@ -55,7 +55,7 @@ spec:
                   readOnly: true
           containers:
             - name: upload
-              image: amazon/aws-cli@sha256:54bdf092e74eccfac364233f665138ad2a3eede2525528cb337825a38f9d67ff
+              image: amazon/aws-cli@sha256:749bfaf91d690b9a1768083822d620f96c19defdf9ca2dc227eb3695281fda5b
               command:
                 - /bin/sh
                 - -c

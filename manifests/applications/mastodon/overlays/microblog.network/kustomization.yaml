@@ -35,11 +35,11 @@ helmCharts:
 
 images:
   - name: ghcr.io/mastodon/mastodon
-    newTag: "v4.6.0"
+    newTag: "v4.6.2@sha256:c5a92a6ec505086060a5a1fdec3be286da7f3cbd06e5158359e7f720e14b912c"
   - name: ghcr.io/mastodon/mastodon-streaming
-    newTag: "v4.6.0"
+    newTag: "v4.6.2@sha256:2ba6999f9c07347d445ed8953bdc2b0ff9dc64d5bb63e26fffdf9de8a2b55a9c"
   - name: varnish
-    newTag: "9.0.3@sha256:47c2533928bb366d10c103e1c6c59ae124c5467414ec4ffae8187023c9f8754f"
+    newTag: "9.0.3@sha256:69773370657fcc3e7226dffc0bb2f836d222961c50558143b814e301cf4283e2"
     
 patches:
   - path: database-cluster.yaml
