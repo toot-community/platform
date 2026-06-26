@@ -6,6 +6,7 @@ resources:
   - cloudflared.yaml
   - cert-manager.yaml
   - cilium.yaml
+  - clickhouse-operator.yaml
   - cloudnative-pg.yaml
   - descheduler.yaml
   - dex.yaml
@@ -25,6 +26,7 @@ resources:
   - victorialogs.yaml
   - victoriatraces.yaml
   - robusta.yaml
+  - scylla-operator.yaml
   - local-path-storage.yaml
   - teleport.yaml
   - vault.yaml

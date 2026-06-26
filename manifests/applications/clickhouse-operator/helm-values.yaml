@@ -1,0 +1,33 @@
+fullnameOverride: clickhouse-operator
+
+crdHook:
+  enabled: false
+
+# Avoid committing the chart's static default ClickHouse operator credentials.
+# Create a real secret before applying ClickHouseInstallation resources that use it.
+secret:
+  create: false
+
+operator:
+  env:
+    # Keep the operator in its own namespace while allowing CHI resources in coop.
+    - name: WATCH_NAMESPACES
+      value: ".*"
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+metrics:
+  enabled: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+dashboards:
+  enabled: false
