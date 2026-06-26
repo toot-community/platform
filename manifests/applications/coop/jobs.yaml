@@ -114,6 +114,9 @@ spec:
                 sleep 5
               done
 
+              clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --allow_experimental_database_replicated=1 --query "CREATE FUNCTION IF NOT EXISTS array_size ON CLUSTER analytics AS arr -> length(arr)"
+              clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --allow_experimental_database_replicated=1 --query "CREATE FUNCTION IF NOT EXISTS SYSDATE ON CLUSTER analytics AS () -> now('UTC')"
+
               for database in analytics ACTION_STATISTICS_SERVICE MANUAL_REVIEW_TOOL NCMEC_SERVICE REPORTING_SERVICE RULE_ANOMALY_DETECTION_SERVICE USER_STATISTICS_SERVICE; do
                 clickhouse-client --host "$CLICKHOUSE_HOST" --port 9000 --user "$CLICKHOUSE_USERNAME" --password "$CLICKHOUSE_PASSWORD" --allow_experimental_database_replicated=1 --query "CREATE DATABASE IF NOT EXISTS ${database} ON CLUSTER analytics ENGINE=Replicated('/clickhouse/databases/${database}', '{shard}', '{replica}')"
               done
