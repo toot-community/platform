@@ -8,3 +8,6 @@ helmCharts:
     namespace: kube-system
     valuesFile: helm-values.yaml
     repo: https://helm.cilium.io/
+
+patches:
+  - path: patches/delete-unused-hubble-dashboards.yaml
