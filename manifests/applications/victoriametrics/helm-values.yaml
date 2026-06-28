@@ -104,6 +104,9 @@ defaultDashboards:
 vmsingle:
   enabled: true
   spec:
+    extraArgs:
+      # Two VMAgent replicas scrape the same targets; deduplicate those HA samples at the scrape interval.
+      dedup.minScrapeInterval: "20s"
     serviceSpec:
       metadata:
         labels:
@@ -149,10 +152,21 @@ vmalert:
 
 vmagent:
   spec:
-    replicaCount: 1
+    # Keep at least one remote scraper for every hostNetwork Cilium/Hubble target.
+    replicaCount: 2
     extraArgs:
       promscrape.dropOriginalLabels: "true"
       promscrape.streamParse: "true"
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: monitoring
+                app.kubernetes.io/instance: vm
+                app.kubernetes.io/name: vmagent
+                managed-by: vm-operator
+            topologyKey: kubernetes.io/hostname
     resources:
       requests:
         cpu: 125m
