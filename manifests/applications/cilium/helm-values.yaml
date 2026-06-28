@@ -4,8 +4,26 @@ ipam:
   mode: kubernetes
 
 hubble:
+  metrics:
+    enabled:
+      - dns:query;ignoreAAAA
+      - drop
+      - tcp
+      - flow
+      - icmp
+    enableOpenMetrics: true
+    serviceMonitor:
+      enabled: true
+      interval: 10s
+    dashboards:
+      enabled: true
   relay:
     enabled: true
+    prometheus:
+      enabled: true
+      serviceMonitor:
+        enabled: true
+        interval: 10s
   ui:
     enabled: true
 
@@ -39,6 +57,23 @@ securityContext:
 
 operator:
   replicas: 2
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      interval: 10s
+  dashboards:
+    enabled: true
+
+prometheus:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 10s
+    trustCRDsExist: true
+
+dashboards:
+  enabled: true
 
 cgroup:
   autoMount:
