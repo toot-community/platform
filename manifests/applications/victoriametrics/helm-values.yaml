@@ -136,7 +136,9 @@ vmcluster:
           storage: 50Gi
 
 vmalert:
-  remoteWriteVMAgent: true
+  # vmagent runs hostNetwork for node-local scrapes; keep vmalert writes off that
+  # same-node service path to avoid pod-to-own-node-IP timeouts.
+  remoteWriteVMAgent: false
   spec:
     selectAllByDefault: true
     replicaCount: 1
