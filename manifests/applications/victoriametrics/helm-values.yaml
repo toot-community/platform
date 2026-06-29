@@ -136,8 +136,7 @@ vmcluster:
           storage: 50Gi
 
 vmalert:
-  # vmagent runs hostNetwork for node-local scrapes; keep vmalert writes off that
-  # same-node service path to avoid pod-to-own-node-IP timeouts.
+  # Keep rule output writes direct to storage; vmagent is only the scrape path.
   remoteWriteVMAgent: false
   spec:
     selectAllByDefault: true
@@ -151,9 +150,9 @@ vmalert:
 
 vmagent:
   spec:
-    # Scrape hostNetwork targets from the node namespace to avoid pod-to-own-public-IP hairpin timeouts.
-    hostNetwork: true
-    dnsPolicy: ClusterFirstWithHostNet
+    # Talos pod-to-host firewall rules allow scraping node-local metrics targets.
+    hostNetwork: false
+    dnsPolicy: ClusterFirst
     replicaCount: 1
     extraArgs:
       promscrape.dropOriginalLabels: "true"
