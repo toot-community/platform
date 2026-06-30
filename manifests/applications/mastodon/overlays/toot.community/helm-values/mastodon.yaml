@@ -8,7 +8,7 @@ debug:
 mastodon:
   localDomain: *instanceDomain
   limitedFederationMode: false
-  authorizedFetch: false
+  authorizedFetch: true
   extraEnv: {}
     # OTEL_RUBY_INSTRUMENTATION_PG_ENABLED: "false"
 
