@@ -31,6 +31,9 @@ observability:
 
 web:
   replicas: 3
+  resources:
+    limits:
+      memory: 2Gi
   podDisruptionBudget:
     enabled: false
   autoscaling:
