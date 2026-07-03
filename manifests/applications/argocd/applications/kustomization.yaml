@@ -10,6 +10,8 @@ resources:
   - descheduler.yaml
   - dex.yaml
   - n8n.yaml
+  - nextcloud-infra.yaml
+  - nextcloud.yaml
   - elastic-operator.yaml
   - haproxy-onload.yaml
   - longhorn.yaml

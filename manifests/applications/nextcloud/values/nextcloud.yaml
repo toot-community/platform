@@ -1,0 +1,235 @@
+publicHost: nextcloud.jorijn.dev
+trustedProxies:
+  - 10.0.0.0/8
+trustedDomains: []
+defaultPhoneRegion: "NL"
+
+gitops:
+  argocd:
+    enabled: true
+
+image:
+  repository: code.jorijn.com/internal/nextcloud
+  tag: "32.0.12-1"
+  pullPolicy: IfNotPresent
+
+apps:
+  enable:
+    - activity
+    - admin_audit
+    - app_api
+    - bruteforcesettings
+    - circles
+    - cloud_federation_api
+    - comments
+    - contactsinteraction
+    - dashboard
+    - dav
+    - federatedfilesharing
+    - federation
+    - files
+    - files_downloadlimit
+    - files_pdfviewer
+    - files_reminders
+    - files_sharing
+    - files_trashbin
+    - files_versions
+    - firstrunwizard
+    - lookup_server_connector
+    - nextcloud_announcements
+    - notifications
+    - oauth2
+    - password_policy
+    - privacy
+    - profile
+    - provisioning_api
+    - recommendations
+    - related_resources
+    - serverinfo
+    - settings
+    - sharebymail
+    - support
+    - systemtags
+    - text
+    - theming
+    - twofactor_backupcodes
+    - updatenotification
+    - user_status
+    - viewer
+    - weather_status
+    - webhook_listeners
+    - workflowengine
+    - drawio
+    - groupfolders
+  disable:
+    - encryption
+    - files_external
+    - logreader
+    - photos
+    - survey_client
+    - suspicious_login
+    - twofactor_nextcloud_notification
+    - twofactor_totp
+    - user_ldap
+
+collabora:
+  url: https://office.jorijn.dev
+  wopiCallbackUrl: http://nextcloud-web.nextcloud.svc.cluster.local
+  wopiAllowlist:
+    - 10.0.0.0/8
+
+userOidc:
+  disableLocalLogin: false
+  providers: []
+
+customCommands:
+  commands:
+    - php /var/www/html/occ config:app:set drawio DrawioUrl --value=https://drawio.jorijn.dev
+
+global:
+  imagePullSecrets:
+    - name: regcred-code-jorijn-com
+
+notifyPush:
+  routing:
+    mode: hostname
+    host: push.jorijn.dev
+  podDisruptionBudget:
+    maxUnavailable: 1
+  monitoring:
+    serviceMonitor:
+      enabled: true
+
+imaginary:
+  enabled: true
+  replicas: 3
+  podDisruptionBudget:
+    maxUnavailable: 1
+
+previews:
+  providers:
+    mode: imaginaryOnly
+  generator:
+    mode: dedicatedCronJob
+
+preview:
+  schedule: "*/10 * * * *"
+
+cron:
+  schedule: "*/5 * * * *"
+
+adminUser:
+  secretKeys:
+    username:
+      secretName: nextcloud-admin
+      key: username
+    password:
+      secretName: nextcloud-admin
+      key: password
+
+instance:
+  secretKeys:
+    instanceid:
+      secretName: nextcloud-instance
+      key: instanceid
+    passwordsalt:
+      secretName: nextcloud-instance
+      key: passwordsalt
+    secret:
+      secretName: nextcloud-instance
+      key: secret
+
+database:
+  secretKeys:
+    host:
+      secretName: nextcloud-db
+      key: host
+    port:
+      secretName: nextcloud-db
+      key: port
+    name:
+      secretName: nextcloud-db
+      key: name
+    user:
+      secretName: nextcloud-db
+      key: user
+    password:
+      secretName: nextcloud-db
+      key: password
+  notifyPushSecretKeys:
+    host:
+      secretName: nextcloud-db-direct
+      key: host
+
+redis:
+  secretKeys:
+    host:
+      secretName: nextcloud-redis
+      key: host
+    port:
+      secretName: nextcloud-redis
+      key: port
+    password:
+      secretName: nextcloud-redis
+      key: password
+
+objectStore:
+  secretKeys:
+    endpoint:
+      secretName: nextcloud-s3
+      key: endpoint
+    bucket:
+      secretName: nextcloud-s3
+      key: bucket
+    region:
+      secretName: nextcloud-s3
+      key: region
+    key:
+      secretName: nextcloud-s3
+      key: key
+    secret:
+      secretName: nextcloud-s3
+      key: secret
+  usePathStyle: true
+  sseC:
+    enabled: false
+    secretKeys:
+      key:
+        secretName: nextcloud-ssec
+        key: sse_c_key
+
+mail:
+  enabled: true
+  host: email-smtp.eu-west-1.amazonaws.com
+  port: 587
+  secure: ""
+  fromAddress: no-reply
+  domain: jorijn.com
+  secretKeys:
+    name:
+      secretName: nextcloud-mail
+      key: smtp_name
+    password:
+      secretName: nextcloud-mail
+      key: smtp_password
+
+serverinfo:
+  tokenSecret:
+    secretName: nc-serverinfo
+    key: token
+
+routing:
+  gateway:
+    enabled: false
+
+serviceAccount:
+  create: true
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+    labels:
+      grafana_dashboard: "1"
