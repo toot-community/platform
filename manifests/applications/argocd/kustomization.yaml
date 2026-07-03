@@ -6,6 +6,7 @@ resources:
   - https://github.com/argoproj/argo-cd/manifests/ha/cluster-install?ref=v3.4.4
   - projects
   - tc-github-platform.yaml
+  - nextcloud-platform-helm-chart-ghcr.yaml
   - argocd-secret.yaml
   - ./applications
   - namespace.yaml
