@@ -1,0 +1,17 @@
+apiVersion: secrets.hashicorp.com/v1beta1
+kind: VaultStaticSecret
+metadata:
+  name: nextcloud-platform-helm-chart-ghcr
+  namespace: argocd
+spec:
+  vaultAuthRef: default
+  mount: secret
+  type: kv-v2
+  path: argocd/nextcloud-platform-helm-chart-ghcr
+  refreshAfter: "1h"
+  destination:
+    name: nextcloud-platform-helm-chart-ghcr
+    create: true
+    overwrite: true
+    labels:
+      argocd.argoproj.io/secret-type: repository

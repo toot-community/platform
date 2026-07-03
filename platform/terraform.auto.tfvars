@@ -82,6 +82,7 @@ vault_apps = {
   }
   microblog-network = { namespace = "microblog-network", audience = "vault" }
   n8n               = { namespace = "n8n", audience = "vault" }
+  nextcloud         = { namespace = "nextcloud", audience = "vault" }
   robusta           = { namespace = "robusta", audience = "vault" }
   talos-ccm         = { namespace = "kube-system", audience = "vault" }
   teleport          = { namespace = "teleport", audience = "vault" }
