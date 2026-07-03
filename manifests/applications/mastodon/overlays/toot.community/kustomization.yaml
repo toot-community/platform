@@ -37,9 +37,9 @@ helmCharts:
 
 images:
   - name: ghcr.io/mastodon/mastodon
-    newTag: "v4.6.2@sha256:c5a92a6ec505086060a5a1fdec3be286da7f3cbd06e5158359e7f720e14b912c"
+    newTag: "v4.6.3@sha256:3de04cfa829e7378178c1d33ee5bb53152e1e44dc35a7033024f611d84b4e5c8"
   - name: ghcr.io/mastodon/mastodon-streaming
-    newTag: "v4.6.2@sha256:2ba6999f9c07347d445ed8953bdc2b0ff9dc64d5bb63e26fffdf9de8a2b55a9c"
+    newTag: "v4.6.3@sha256:eed207164ce96d474c2e6c0f4f7a63f8571ee44b781cd23a14360f381b2392d2"
   - name: varnish
     newTag: "9.0.3@sha256:69773370657fcc3e7226dffc0bb2f836d222961c50558143b814e301cf4283e2"
  
