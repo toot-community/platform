@@ -1,10 +1,10 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: cloudflared-admin
+  name: cloudflared-private
 spec:
   minAvailable: 2
   selector:
     matchLabels:
-      app.kubernetes.io/name: cloudflare-tunnel
-      app.kubernetes.io/instance: cloudflared-admin
+      app.kubernetes.io/name: cloudflare-tunnel-remote
+      app.kubernetes.io/instance: cloudflared-private

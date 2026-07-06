@@ -6,5 +6,5 @@ spec:
   minAvailable: 2
   selector:
     matchLabels:
-      app.kubernetes.io/name: cloudflare-tunnel
+      app.kubernetes.io/name: cloudflare-tunnel-remote
       app.kubernetes.io/instance: cloudflared-public
