@@ -108,7 +108,7 @@ imaginary:
 
 previews:
   providers:
-    mode: imaginaryOnly
+    mode: imaginary
   generator:
     mode: dedicatedCronJob
 
