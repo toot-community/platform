@@ -10,7 +10,7 @@ gitops:
 
 image:
   repository: code.jorijn.com/internal/nextcloud
-  tag: "32.0.0-4"
+  tag: "32.0.12-3"
   pullPolicy: IfNotPresent
 
 apps:
