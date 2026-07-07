@@ -13,7 +13,7 @@ spec:
   sources:
     - repoURL: ghcr.io/jorijn/nextcloud-platform-helm-chart
       chart: nextcloud
-      targetRevision: 0.14.0
+      targetRevision: 0.15.1
       helm:
         releaseName: nextcloud
         valueFiles:
