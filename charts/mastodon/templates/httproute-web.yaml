@@ -23,6 +23,6 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: {{ ternary .Values.ingress.web.serviceOverride.name (printf "%s-web" $fullName) (ne .Values.ingress.web.serviceOverride.name nil) }}
-          port: {{ ternary .Values.ingress.web.serviceOverride.port .Values.web.port (ne .Values.ingress.web.serviceOverride.port nil) }}
+        - name: {{ $fullName }}-web
+          port: {{ .Values.web.port }}
 {{- end }}

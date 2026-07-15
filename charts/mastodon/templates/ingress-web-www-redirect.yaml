@@ -19,17 +19,9 @@ spec:
         paths:
           - backend:
               service:
-                {{- if .Values.ingress.web.serviceOverride.name }}
-                name: {{ .Values.ingress.web.serviceOverride.name }}
-                {{- else }}
                 name: {{ include "mastodon.fullname" . }}-web
-                {{- end }}
                 port:
-                  {{- if .Values.ingress.web.serviceOverride.port }}
-                  number: {{ .Values.ingress.web.serviceOverride.port }}
-                  {{- else }}
                   number: {{ .Values.web.port }}
-                  {{- end }}
             path: /
             pathType: Prefix
   tls:

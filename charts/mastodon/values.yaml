@@ -524,11 +524,6 @@ ingress:
     ingressClassName: nginx
     host: ""  # REQUIRED when enabled: your domain
 
-    # Service routing override (for cache layers like Varnish)
-    serviceOverride:
-      name: null
-      port: null
-
     # Nginx-specific settings
     maxBodySize: 100m
     proxyTimeout: 120

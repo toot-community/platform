@@ -1,8 +1,6 @@
 *
 !mastodon/
 !mastodon/**
-!varnish/
-!varnish/**
 !vpa-resources/
 !vpa-resources/**
 !cloudflare-tunnel-remote/

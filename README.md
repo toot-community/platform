@@ -12,7 +12,7 @@ This repository contains the complete infrastructure-as-code setup for deploying
 - **Packer** - Custom OS image building
 - **ArgoCD** - GitOps continuous deployment
 - **HashiCorp Vault** - Secrets management
-- **Helm Charts** - Application packaging (Mastodon, Varnish)
+- **Helm Charts** - Application packaging (Mastodon)
 - **Task** - Build automation via [platform/Taskfile.yml](platform/Taskfile.yml)
 
 The infrastructure follows GitOps principles with ArgoCD managing application deployments from the [manifests/](manifests/) directory.
@@ -22,7 +22,7 @@ The infrastructure follows GitOps principles with ArgoCD managing application de
 - [`platform/`](platform/) - OpenTofu infrastructure code for Hetzner Cloud resources
 - [`packer/`](packer/) - Talos Linux image building configuration
 - [`manifests/`](manifests/) - Kubernetes applications and cluster bootstrap configurations
-- [`charts/`](charts/) - Custom Helm charts for Mastodon and Varnish
+- [`charts/`](charts/) - Custom Helm chart for Mastodon
 - [`platform/configs/`](platform/configs/) - Environment-specific configuration files
 
 ## Create the template
