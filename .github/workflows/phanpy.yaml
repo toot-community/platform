@@ -1,0 +1,163 @@
+name: Phanpy
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/phanpy.yaml
+      - phanpy/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/phanpy.yaml
+      - phanpy/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phanpy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: 0ae89288096e9795bb1a5d327d89aec5
+  PAGES_PROJECT: toot-community-phanpy
+
+jobs:
+  build:
+    name: Build and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out platform configuration
+        uses: actions/checkout@v6
+
+      - name: Read pinned Phanpy version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          source phanpy/version.env
+          echo "value=${PHANPY_VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out pinned Phanpy release
+        uses: actions/checkout@v6
+        with:
+          repository: cheeaun/phanpy
+          ref: ${{ steps.version.outputs.value }}
+          path: .phanpy-upstream
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .phanpy-upstream/package-lock.json
+
+      - name: Configure build
+        run: cp phanpy/.env.production.local .phanpy-upstream/.env.production.local
+
+      - name: Apply temporary security overrides
+        run: node phanpy/scripts/apply-security-overrides.mjs .phanpy-upstream
+
+      - name: Install dependencies
+        working-directory: .phanpy-upstream
+        run: npm ci
+
+      - name: Audit production dependencies
+        working-directory: .phanpy-upstream
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build Phanpy
+        working-directory: .phanpy-upstream
+        run: npm run build
+
+      - name: Finalize and validate artifact
+        run: node phanpy/scripts/finalize-build.mjs .phanpy-upstream
+
+      - name: Upload Pages artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: phanpy-pages-${{ github.run_id }}
+          path: .phanpy-upstream/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  preview:
+    name: Deploy preview
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: write
+    steps:
+      - name: Download Pages artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: phanpy-pages-${{ github.run_id }}
+          path: dist
+
+      - name: Deploy preview
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ env.PAGES_PROJECT }} --branch=preview-${{ github.event.pull_request.number }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Smoke-test preview
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
+            | grep --fixed-strings '<title>Phanpy for toot.community</title>'
+          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json"
+          curl --fail --silent --show-error --head --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
+            | grep --ignore-case --fixed-strings 'x-content-type-options: nosniff'
+
+  production:
+    name: Deploy production
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: phanpy-production
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Download Pages artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: phanpy-pages-${{ github.run_id }}
+          path: dist
+
+      - name: Deploy production
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ env.PAGES_PROJECT }} --branch=main
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Smoke-test production deployment
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
+            | grep --fixed-strings '<title>Phanpy for toot.community</title>'
+          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json"
+          curl --fail --silent --show-error --head --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
+            | grep --ignore-case --fixed-strings 'x-content-type-options: nosniff'

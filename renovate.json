@@ -37,6 +37,16 @@
       "depNameTemplate": "ghcr.io/mastodon/mastodon",
       "datasourceTemplate": "docker",
       "registryUrlTemplate": "https://ghcr.io"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "^phanpy/version\\.env$"
+      ],
+      "matchStrings": [
+        "PHANPY_VERSION=(?<currentValue>[^\\s#]+)\\s+# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+)"
+      ],
+      "versioningTemplate": "loose"
     }
   ],
   "packageRules": [
@@ -121,6 +131,21 @@
         "manifests/applications/mastodon/overlays/toot.community/database-cluster.yaml"
       ],
       "allowedVersions": "~17"
+    },
+    {
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "matchPackageNames": [
+        "cheeaun/phanpy"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false,
+      "ignoreTests": false,
+      "addLabels": [
+        "dependency::phanpy"
+      ]
     }
   ]
 }
