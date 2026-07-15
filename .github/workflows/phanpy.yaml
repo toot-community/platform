@@ -117,11 +117,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
-            | grep --fixed-strings '<title>Phanpy for toot.community</title>'
-          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json"
-          curl --fail --silent --show-error --head --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
-            | grep --ignore-case --fixed-strings 'x-content-type-options: nosniff'
+          smoke_test() {
+            local body headers version
+            body="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/")" || return 1
+            grep --quiet --fixed-strings '<title>Phanpy for toot.community</title>' <<<"${body}" || return 1
+            version="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json")" || return 1
+            jq --exit-status '.commitHash and .buildTime' <<<"${version}" >/dev/null || return 1
+            headers="$(curl --fail --silent --show-error --head --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/")" || return 1
+            grep --quiet --ignore-case --fixed-strings 'x-content-type-options: nosniff' <<<"${headers}"
+          }
+          for attempt in {1..12}; do
+            if smoke_test; then
+              exit 0
+            fi
+            echo "Deployment not ready (attempt ${attempt}/12); retrying in 5 seconds"
+            sleep 5
+          done
+          echo "::error::Pages preview did not become ready within the smoke-test window"
+          exit 1
 
   production:
     name: Deploy production
@@ -156,8 +169,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
-            | grep --fixed-strings '<title>Phanpy for toot.community</title>'
-          curl --fail --silent --show-error --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json"
-          curl --fail --silent --show-error --head --retry 3 --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/" \
-            | grep --ignore-case --fixed-strings 'x-content-type-options: nosniff'
+          smoke_test() {
+            local body headers version
+            body="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/")" || return 1
+            grep --quiet --fixed-strings '<title>Phanpy for toot.community</title>' <<<"${body}" || return 1
+            version="$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/version.json")" || return 1
+            jq --exit-status '.commitHash and .buildTime' <<<"${version}" >/dev/null || return 1
+            headers="$(curl --fail --silent --show-error --head --connect-timeout 10 --max-time 30 "${DEPLOYMENT_URL}/")" || return 1
+            grep --quiet --ignore-case --fixed-strings 'x-content-type-options: nosniff' <<<"${headers}"
+          }
+          for attempt in {1..12}; do
+            if smoke_test; then
+              exit 0
+            fi
+            echo "Deployment not ready (attempt ${attempt}/12); retrying in 5 seconds"
+            sleep 5
+          done
+          echo "::error::Pages production deployment did not become ready within the smoke-test window"
+          exit 1
