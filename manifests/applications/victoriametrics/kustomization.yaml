@@ -5,6 +5,7 @@ namespace: victoriametrics
 resources:
   - namespace.yaml
   - dashboards
+  - rules.yaml
   - vault-auth.yaml
   - grafana-oidc-credentials.yaml
 

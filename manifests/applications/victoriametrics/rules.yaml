@@ -1,0 +1,67 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: node-hardware-alerts
+  namespace: victoriametrics
+  labels:
+    app.kubernetes.io/component: alerting
+    app.kubernetes.io/part-of: victoriametrics
+spec:
+  groups:
+    - name: node-hardware
+      interval: 30s
+      rules:
+        - alert: NodeEDACCorrectableErrors
+          expr: >-
+            sum by (instance) (
+              increase(node_edac_correctable_errors_total{job="node-exporter"}[15m])
+            ) > 0
+            and
+            sum by (instance) (
+              increase(node_edac_correctable_errors_total{job="node-exporter"}[15m])
+            ) < 10
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Correctable ECC memory errors detected"
+            description: >-
+              Node exporter instance {{ $labels.instance }} reported
+              {{ $value | humanize }} correctable ECC memory errors in the last
+              15 minutes. A single corrected error can be transient, but repeated
+              errors can indicate a failing DIMM, memory channel, motherboard, or CPU.
+            runbook_url: "https://github.com/jorijn/platform/blob/main/docs/runbooks/node-edac-errors.md"
+
+        - alert: NodeEDACCorrectableErrorsBurst
+          expr: >-
+            sum by (instance) (
+              increase(node_edac_correctable_errors_total{job="node-exporter"}[15m])
+            ) >= 10
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "ECC memory errors are increasing rapidly"
+            description: >-
+              Node exporter instance {{ $labels.instance }} reported
+              {{ $value | humanize }} correctable ECC memory errors in the last
+              15 minutes. This sustained burst strongly suggests degrading memory
+              hardware. Inspect EDAC/MCE evidence and prepare to cordon and drain
+              the node.
+            runbook_url: "https://github.com/jorijn/platform/blob/main/docs/runbooks/node-edac-errors.md"
+
+        - alert: NodeEDACUncorrectableErrors
+          expr: >-
+            sum by (instance) (
+              node_edac_uncorrectable_errors_total{job="node-exporter"}
+            ) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "Uncorrectable ECC memory error detected"
+            description: >-
+              Node exporter instance {{ $labels.instance }} reports
+              {{ $value | humanize }} uncorrectable ECC memory errors since boot.
+              Treat the node as unsafe: protect workload availability, collect
+              EDAC/MCE evidence, and evacuate it as soon as cluster capacity allows.
+            runbook_url: "https://github.com/jorijn/platform/blob/main/docs/runbooks/node-edac-errors.md"
