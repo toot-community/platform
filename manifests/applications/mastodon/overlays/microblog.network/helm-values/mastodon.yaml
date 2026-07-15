@@ -24,6 +24,10 @@ smtp:
   fromAddress: microblog.network Notifications <support@microblog.network>
   server: email-smtp.eu-west-1.amazonaws.com
 
+database:
+  replica:
+    enabled: true
+
 observability:
   otel:
     enabled: false

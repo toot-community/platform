@@ -30,7 +30,7 @@ search:
 
 database:
   replica:
-    enabled: false
+    enabled: true
 
 observability:
   otel:
