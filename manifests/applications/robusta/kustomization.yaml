@@ -16,7 +16,7 @@ helmCharts:
 
 images:
   - name: robustadev/robusta-runner
-    newTag: 0.42.0@sha256:40c9f7e30c8ea19ed8469177343fa43ac725794fc23e501d267e1e86e24d16ed
+    newTag: 0.45.0@sha256:081b30e50a28a35577a512bc70253c86e99ffaa50d0dca0ded16d2f5171431ee
   - name: robustadev/holmes
     newTag: 0.36.0@sha256:8720c9f88f3cc306d6db084b6d09dea1c7c87ab24d0f70052c694fc0601008dd
   - name: robustadev/kubewatch
