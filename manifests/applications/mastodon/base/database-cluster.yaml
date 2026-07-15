@@ -10,6 +10,14 @@ spec:
   primaryUpdateStrategy: unsupervised
   enablePDB: true
 
+  probes:
+    readiness:
+      type: streaming
+      maximumLag: 64Mi
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 3
+
   env:
     - name: AWS_REQUEST_CHECKSUM_CALCULATION
       value: when_required
@@ -27,6 +35,11 @@ spec:
     enablePodMonitor: true
 
   postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+      failoverQuorum: true
     parameters:
       # connection settings
       wal_receiver_timeout: 30s
@@ -124,6 +137,44 @@ spec:
                     operator: In
                     values:
                       - database-pooler-rw
+              topologyKey: "kubernetes.io/hostname"
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: database-pooler-ro
+spec:
+  cluster:
+    name: database
+  instances: 2
+  type: ro
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      max_client_conn: "1000"
+      default_pool_size: "125"
+  template:
+    metadata:
+      labels:
+        app: database-pooler-ro
+    spec:
+      containers:
+        - resources:
+            requests:
+              cpu: 10m
+              memory: 100Mi
+            limits:
+              memory: 100Mi
+          name: pgbouncer
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values:
+                      - database-pooler-ro
               topologyKey: "kubernetes.io/hostname"
 ---
 apiVersion: barmancloud.cnpg.io/v1

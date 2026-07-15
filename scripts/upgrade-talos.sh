@@ -15,6 +15,7 @@ set -euo pipefail
 #   KUBE_READY_TIMEOUT_SECONDS  timeout waiting for Kubernetes Ready/version (default: NODE_READY_TIMEOUT_SECONDS)
 #   LONGHORN_TIMEOUT_SECONDS    timeout waiting for Longhorn volumes (default: 3600)
 #   CNPG_TIMEOUT_SECONDS        timeout waiting for CNPG clusters (default: 3600)
+#   CNPG_MAX_REPLICATION_LAG_BYTES maximum replay lag allowed per CNPG replica (default: 67108864 / 64 MiB)
 #   DRAIN_TIMEOUT               timeout passed to talosctl upgrade --drain-timeout (default: 30m)
 #   TALOS_PRE_PULL_TIMEOUT      external timeout for installer image pre-pull (default: 15m)
 #   TALOS_UPGRADE_COMMAND_TIMEOUT external timeout for the whole talosctl upgrade command (default: 75m)
@@ -27,6 +28,7 @@ TALOS_API_TIMEOUT_SECONDS="${TALOS_API_TIMEOUT_SECONDS:-${NODE_READY_TIMEOUT_SEC
 KUBE_READY_TIMEOUT_SECONDS="${KUBE_READY_TIMEOUT_SECONDS:-${NODE_READY_TIMEOUT_SECONDS}}"
 LONGHORN_TIMEOUT_SECONDS="${LONGHORN_TIMEOUT_SECONDS:-3600}"
 CNPG_TIMEOUT_SECONDS="${CNPG_TIMEOUT_SECONDS:-3600}"
+CNPG_MAX_REPLICATION_LAG_BYTES="${CNPG_MAX_REPLICATION_LAG_BYTES:-67108864}"
 DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-30m}"
 TALOS_PRE_PULL_TIMEOUT="${TALOS_PRE_PULL_TIMEOUT:-15m}"
 TALOS_UPGRADE_COMMAND_TIMEOUT="${TALOS_UPGRADE_COMMAND_TIMEOUT:-75m}"
@@ -63,6 +65,7 @@ Environment:
   KUBE_READY_TIMEOUT_SECONDS      timeout waiting for Kubernetes Ready + version (default: NODE_READY_TIMEOUT_SECONDS)
   LONGHORN_TIMEOUT_SECONDS        timeout waiting for Longhorn health (default: 3600)
   CNPG_TIMEOUT_SECONDS            timeout waiting for all CNPG clusters (default: 3600)
+  CNPG_MAX_REPLICATION_LAG_BYTES maximum replay lag allowed per CNPG replica (default: 67108864 / 64 MiB)
   DRAIN_TIMEOUT                   timeout passed to talosctl upgrade --drain-timeout (default: 30m)
   TALOS_PRE_PULL_TIMEOUT          external timeout for installer image pre-pull (default: 15m)
   TALOS_UPGRADE_COMMAND_TIMEOUT   external timeout for the whole talosctl upgrade command (default: 75m)
@@ -158,6 +161,10 @@ require_cmd kubectl
 require_cmd talosctl
 require_cmd jq
 require_cmd yq
+
+if [[ ! "${CNPG_MAX_REPLICATION_LAG_BYTES}" =~ ^[0-9]+$ ]]; then
+  fatal "CNPG_MAX_REPLICATION_LAG_BYTES must be a non-negative integer"
+fi
 
 factory_host="${FACTORY_BASE#*://}"
 factory_host="${factory_host%/}"
@@ -588,7 +595,7 @@ longhorn_volumes_healthy() {
 }
 
 cnpg_clusters_healthy() {
-  local clusters_json
+  local clusters_json pods_json
   if ! clusters_json=$(kubectl get clusters.postgresql.cnpg.io -A -o json 2>/dev/null); then
     echo "Unable to query CNPG clusters" >&2
     return 1
@@ -599,6 +606,10 @@ cnpg_clusters_healthy() {
   if ((count == 0)); then
     echo "No CNPG clusters found"
     return 0
+  fi
+  if ! pods_json=$(kubectl get pods -A -l cnpg.io/podRole=instance -o json 2>/dev/null); then
+    echo "Unable to query CNPG instance pods" >&2
+    return 1
   fi
 
   local unhealthy
@@ -630,11 +641,92 @@ cnpg_clusters_healthy() {
     return 1
   fi
 
+  local replication_unhealthy=""
+  local replication_healthy=""
+  local namespace name instances primary expected_replicas replication_rows
+  while IFS=$'\t' read -r namespace name instances primary; do
+    expected_replicas=$((instances - 1))
+    if ((expected_replicas <= 0)); then
+      replication_healthy+="${namespace}/${name}: single instance, no replicas to verify"$'\n'
+      continue
+    fi
+
+    local -a replica_names=()
+    mapfile -t replica_names < <(
+      jq -r --arg namespace "${namespace}" --arg cluster "${name}" '
+        .items[]? |
+        select(
+          .metadata.namespace == $namespace and
+          .metadata.labels["cnpg.io/cluster"] == $cluster and
+          .metadata.labels["cnpg.io/instanceRole"] == "replica"
+        ) |
+        .metadata.name
+      ' <<<"${pods_json}"
+    )
+
+    if ((${#replica_names[@]} != expected_replicas)); then
+      replication_unhealthy+="${namespace}/${name}: expected ${expected_replicas} replica pods, found ${#replica_names[@]}"$'\n'
+      continue
+    fi
+
+    if ! replication_rows=$(kubectl exec -n "${namespace}" "${primary}" -c postgres -- \
+      psql -X -A -t -F '|' -v ON_ERROR_STOP=1 -U postgres -d postgres \
+      -c "SELECT application_name, state, COALESCE(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)::bigint, -1) FROM pg_stat_replication ORDER BY application_name" 2>/dev/null); then
+      replication_unhealthy+="${namespace}/${name}: unable to query pg_stat_replication on primary ${primary}"$'\n'
+      continue
+    fi
+
+    local replica row application_name state lag_bytes
+    local cluster_unhealthy=false
+    for replica in "${replica_names[@]}"; do
+      row=""
+      while IFS='|' read -r application_name state lag_bytes; do
+        if [[ "${application_name}" == "${replica}" ]]; then
+          row="${state}|${lag_bytes}"
+          break
+        fi
+      done <<<"${replication_rows}"
+
+      if [[ -z "${row}" ]]; then
+        replication_unhealthy+="${namespace}/${name}/${replica}: missing from primary pg_stat_replication"$'\n'
+        cluster_unhealthy=true
+        continue
+      fi
+
+      state="${row%%|*}"
+      lag_bytes="${row#*|}"
+      if [[ ! "${lag_bytes}" =~ ^[0-9]+$ ]]; then
+        replication_unhealthy+="${namespace}/${name}/${replica}: invalid replay lag '${lag_bytes}'"$'\n'
+        cluster_unhealthy=true
+      elif [[ "${state}" != "streaming" ]] || ((lag_bytes > CNPG_MAX_REPLICATION_LAG_BYTES)); then
+        replication_unhealthy+="${namespace}/${name}/${replica}: state=${state}, replayLagBytes=${lag_bytes}, maximum=${CNPG_MAX_REPLICATION_LAG_BYTES}"$'\n'
+        cluster_unhealthy=true
+      fi
+    done
+
+    if [[ "${cluster_unhealthy}" == "false" ]]; then
+      replication_healthy+="${namespace}/${name}: ${expected_replicas}/${expected_replicas} replicas streaming within ${CNPG_MAX_REPLICATION_LAG_BYTES} bytes"$'\n'
+    fi
+  done < <(
+    jq -r '
+      .items[]? |
+      "\(.metadata.namespace)\t\(.metadata.name)\t\(.spec.instances // 0)\t\(.status.currentPrimary // "")"
+    ' <<<"${clusters_json}"
+  )
+
+  if [[ -n "${replication_unhealthy}" ]]; then
+    echo "CNPG replication not healthy:"
+    printf '%s' "${replication_unhealthy}"
+    return 1
+  fi
+
   echo "CNPG clusters healthy:"
   jq -r '
     .items[]? |
     "\(.metadata.namespace)/\(.metadata.name): readyInstances=\(.status.readyInstances // 0)/\(.spec.instances // 0), primary=\(.status.currentPrimary // "")"
   ' <<<"${clusters_json}"
+  echo "CNPG replication healthy:"
+  printf '%s' "${replication_healthy}"
   return 0
 }
 
@@ -746,6 +838,7 @@ print_upgrade_plan() {
   log "INFO" "Talos endpoint mode: direct for control-plane targets; control-plane endpoint for worker drain"
   log "INFO" "Installer pre-pull timeout: ${TALOS_PRE_PULL_TIMEOUT}"
   log "INFO" "talosctl upgrade command timeout: ${TALOS_UPGRADE_COMMAND_TIMEOUT}"
+  log "INFO" "CNPG replication gate: every expected replica streaming with <= ${CNPG_MAX_REPLICATION_LAG_BYTES} bytes replay lag"
   if ! is_true "${PRESERVE_NODE_ORDER}"; then
     log "INFO" "Node order is recalculated from current CNPG primary placement between upgrades"
   fi
