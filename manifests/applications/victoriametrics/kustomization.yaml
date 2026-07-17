@@ -11,7 +11,7 @@ resources:
 
 helmCharts:
   - name: victoria-metrics-k8s-stack
-    version: "0.86.0"
+    version: "0.86.2"
     releaseName: vm
     namespace: victoriametrics
     valuesFile: helm-values.yaml
