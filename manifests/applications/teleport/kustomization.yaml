@@ -8,7 +8,7 @@ resources:
 
 helmCharts:
   - name: teleport-kube-agent
-    version: "18.10.0"
+    version: "18.10.1"
     releaseName: teleport-agent
     namespace: teleport
     valuesFile: helm-values.yaml
