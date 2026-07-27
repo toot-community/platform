@@ -1,0 +1,231 @@
+# Hardware evidence: `tc-prod-wk-dima` / `5.9.13.35`
+
+Collected read-only on 2026-07-14. Times are UTC unless explicitly stated.
+
+## Conclusion
+
+The evidence supports a physical memory-path fault on dima. Linux EDAC has
+counted 48,509 corrected ECC errors and 0 uncorrected errors during the current
+boot. Every error is attributed to `mc0/csrow0/channel1`; retained MCE records
+also repeat one address, IPID, and syndrome. The two physical peer nodes have
+zero EDAC errors over the same monitoring period.
+
+The OS cannot safely translate the generic EDAC location to one specific FRU.
+The affected component can be a DIMM, DIMM slot, mainboard trace, or the CPU's
+integrated memory controller. Hetzner should perform an offline memory test and
+replace the component indicated by that test.
+
+## EDAC counters and location
+
+Live sysfs values:
+
+```text
+/sys/devices/system/edac/mc/mc0/mc_name              F17h_M70h
+/sys/devices/system/edac/mc/mc0/ce_count             48509
+/sys/devices/system/edac/mc/mc0/ue_count             0
+/sys/devices/system/edac/mc/mc0/ce_noinfo_count      0
+/sys/devices/system/edac/mc/mc0/ue_noinfo_count      0
+/sys/devices/system/edac/mc/mc0/seconds_since_reset  ~1821272
+```
+
+Per-row and per-channel counters:
+
+| Location | Corrected | Uncorrected | Size | Memory type | EDAC mode |
+|---|---:|---:|---:|---|---|
+| `csrow0/channel0` | 0 | 0 | 32 GiB row | Unbuffered DDR4 | SECDED |
+| `csrow0/channel1` | 48,509 | 0 | 32 GiB row | Unbuffered DDR4 | SECDED |
+| `csrow1` | 0 | 0 | 32 GiB | Unbuffered DDR4 | SECDED |
+| `csrow2` | 0 | 0 | 32 GiB | Unbuffered DDR4 | SECDED |
+| `csrow3` | 0 | 0 | 32 GiB | Unbuffered DDR4 | SECDED |
+
+The EDAC driver logged `Cannot decode normalized address`, so the generic
+`csrow0/channel1` label must not be treated as a guaranteed mapping to a DMI
+slot or DIMM serial number.
+
+## Historical error progression
+
+VictoriaMetrics' `node_edac_correctable_errors_total` began increasing at
+2026-06-23 14:00 UTC and reached 48,509 at 2026-07-13 08:30 UTC. At 30-minute
+resolution, the positive daily increases were:
+
+| UTC date | Corrected errors added |
+|---|---:|
+| 2026-06-23 | 5 |
+| 2026-06-24 | 4 |
+| 2026-06-26 | 48 |
+| 2026-06-27 | 53 |
+| 2026-06-30 | 25 |
+| 2026-07-01 | 7 |
+| 2026-07-02 | 8 |
+| 2026-07-03 | 1,065 |
+| 2026-07-04 | 6,177 |
+| 2026-07-05 | 3,865 |
+| 2026-07-06 | 7,506 |
+| 2026-07-07 | 7,812 |
+| 2026-07-08 | 6,162 |
+| 2026-07-09 | 7,420 |
+| 2026-07-10 | 1,023 |
+| 2026-07-11 | 1 |
+| 2026-07-12 | 5,648 |
+| 2026-07-13 | 1,680 |
+| **Total** | **48,509** |
+
+The live counter was sampled again later during the investigation and remained
+at 48,509. The fault storm is therefore intermittent, not continuously active.
+
+Peer comparison for the same 21-day metrics window:
+
+| Node | Main IPv4 | Corrected ECC | Uncorrected ECC |
+|---|---|---:|---:|
+| `tc-prod-wk-dima` | `5.9.13.35` | 48,509 | 0 |
+| `tc-prod-wk-yuka` | `136.243.1.98` | 0 | 0 |
+| `tc-prod-wk-lyuba` | `148.251.81.14` | 0 | 0 |
+
+## Retained MCE records
+
+The current kernel ring buffer retains 327 complete corrected-error records
+from 2026-07-13 06:49:46.876950508 through 08:04:31.952718004 UTC.
+
+Status variants:
+
+| Count | Status |
+|---:|---|
+| 215 | `MC18_STATUS[-|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0x9c2040000000011b` |
+| 110 | `MC18_STATUS[Over|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0xdc2040000000011b` |
+| 2 | `MC18_STATUS[-|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|Scrub]: 0x9c2041000000011b` |
+
+Address and syndrome repetition:
+
+| Count | Value |
+|---:|---|
+| 326 | `Error Addr: 0x0000000bd22d08c0` |
+| 1 | `Error Addr: 0x0000000bd22d08e0` |
+| 327 | `IPID: 0x0000009600150f00, Syndrome: 0x35b700400a800d00` |
+| 327 | `Unified Memory Controller Ext. Error Code: 0` |
+| 327 | `EDAC MC0: 1 CE ... mc#0csrow#0channel#1 ... syndrome:0x40` |
+
+Representative record:
+
+```text
+mce: [Hardware Error]: Machine check events logged
+[Hardware Error]: Corrected error, no action required.
+[Hardware Error]: CPU:0 (17:71:0) MC18_STATUS[-|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0x9c2040000000011b
+[Hardware Error]: Error Addr: 0x0000000bd22d08c0
+[Hardware Error]: IPID: 0x0000009600150f00, Syndrome: 0x35b700400a800d00
+[Hardware Error]: Unified Memory Controller Ext. Error Code: 0
+EDAC MC0: 1 CE Cannot decode normalized address on mc#0csrow#0channel#1 (csrow:0 channel:1 page:0x0 offset:0x0 grain:64 syndrome:0x40)
+[Hardware Error]: cache level: L3/GEN, tx: GEN, mem-tx: RD
+```
+
+No retained dima kernel lines matched uncorrected/fatal hardware errors, kernel
+panic, NVMe timeout/reset/failure, block I/O errors, PCIe bus errors, watchdog
+lockups, thermal critical/trip/throttling, XFS/EXT4 errors, OOM kills, or RCU
+stalls.
+
+## Hardware inventory
+
+```text
+System manufacturer: Hetzner
+Mainboard:           ASRock Rack B450D4U-V1L
+BIOS:                American Megatrends L2.12 (2024-08-30)
+CPU:                 AMD Ryzen 9 3900, 12 cores / 24 threads
+OS:                  Talos Linux v1.13.5
+Kernel:              6.18.36-talos
+Current boot age:    approximately 21.1 days at collection time
+```
+
+Memory modules:
+
+| DMI locator | Bank | Size | Speed | Model | Serial |
+|---|---|---:|---:|---|---|
+| DIMM 0 | P0 CHANNEL A | 32 GiB | 2666 MT/s | Samsung M391A4G43MB1-CTD | `041B30CC` |
+| DIMM 0 | P0 CHANNEL B | 32 GiB | 2666 MT/s | Samsung M391A4G43MB1-CTD | `041B30D5` |
+| DIMM 1 | P0 CHANNEL A | 32 GiB | 2666 MT/s | Samsung M391A4G43MB1-CTD | `041B2F76` |
+| DIMM 1 | P0 CHANNEL B | 32 GiB | 2666 MT/s | Samsung M391A4G43MB1-CTD | `041B31D4` |
+
+Lyuba is a particularly useful control: it uses the same mainboard
+(`B450D4U-V1L`), BIOS (`L2.12`), CPU, RAM model, and 2666 MT/s speed, but has
+zero corrected and zero uncorrected EDAC errors.
+
+## Storage and PCIe checks
+
+Physical NVMe devices:
+
+| Device | Model | Serial | Firmware | State | PCIe path |
+|---|---|---|---|---|---|
+| `nvme0n1` | Samsung MZQLB1T9HAJR-00007 | `S439NA0N407833` | `EDA5502Q` | live | `0000:27:00.0` |
+| `nvme1n1` | Samsung MZQLB1T9HAJR-00007 | `S439NA0N407836` | `EDA5502Q` | live | `0000:28:00.0` |
+
+For both PCIe functions, all exposed AER corrected, non-fatal, and fatal
+counters were zero. The retained kernel log has no NVMe reset, timeout, abort,
+critical warning, or block I/O error.
+
+Talos does not expose a complete `nvme smart-log` through the API used for this
+collection. Hetzner should include NVMe SMART/health data in its full test, but
+the available evidence does not currently implicate either NVMe device.
+
+Over the previous 14 days, the highest observed dima NVMe hwmon temperature was
+66.85 degrees Celsius. No thermal trip or throttling message was present. Peer
+nodes showed comparable or higher CPU/mainboard sensor peaks, so there is no
+dima-specific thermal signature in the available monitoring.
+
+## I/O-latency context
+
+The previously documented sustained I/O-lag investigation was on
+`tc-prod-wk-yuka`, not dima. During 2026-06-30 through 2026-07-02:
+
+| Node/device | Maximum write service time | Average write service time |
+|---|---:|---:|
+| yuka `nvme0n1` | 147.001 ms | 76.238 ms |
+| dima `nvme0n1` | 76.085 ms | 4.970 ms |
+| lyuba `nvme0n1` | 0.998 ms | 0.355 ms |
+
+Dima nevertheless had its own intermittent system-disk latency during the MCE
+window on 2026-07-13 06:30-08:30 UTC:
+
+| Device | Maximum write service time | Average | Maximum utilization |
+|---|---:|---:|---:|
+| dima `nvme0n1` | 110.210 ms at 07:45 UTC | 7.892 ms | 80.544% |
+| dima `nvme1n1` | 0.402 ms | 0.227 ms | 29.989% |
+
+CPU iowait in that window peaked at 4.602% and averaged 0.730%. Read service
+times remained below 0.2 ms on `nvme0n1`. These metrics show a write-path
+latency symptom but do not prove that the memory fault caused it. The absence
+of NVMe, PCIe, and block-layer errors is why the Hetzner case should remain
+focused on RAM/memory-controller/mainboard diagnostics.
+
+## Operational impact
+
+- Dima was cordoned/out of normal rotation during the Talos maintenance period.
+- A toot.community PostgreSQL replica on dima fell far behind while the node
+  was unavailable and later served stale reads through the read pool until it
+  was removed from the read path.
+- User-visible symptoms included HTTP 500 responses and apparently empty
+  timelines/notifications.
+- This operational impact establishes urgency, but it does not prove that ECC
+  corrections corrupted data. No uncorrected EDAC error was observed.
+- The node was cordoned and successfully drained on 2026-07-14 at approximately
+  13:21 UTC. Only DaemonSet-managed infrastructure pods remained, which is the
+  normal result of `kubectl drain --ignore-daemonsets`.
+- After the drain, all database primaries remained on the two healthy workers.
+  Toot.community's instance API and public timeline both returned HTTP 200, its
+  active PostgreSQL primary accepted a query, and its read-only database
+  endpoint contained only the healthy lyuba replica.
+- Local-data replicas and one member of several three-member services remain
+  Pending by design while dima is cordoned. Longhorn volumes on the two
+  remaining workers are temporarily `degraded` because their third replicas
+  were on dima; none was `faulted`.
+
+## Reference interpretation
+
+- Linux EDAC defines a corrected event as an ECC-detected error that hardware
+  corrected; `ce_count` is the correctable-error counter for the relevant
+  memory-controller location.
+- Hetzner asks customers to submit hardware failures through Robot, provide as
+  much detail as possible, and may run a full hardware test before replacement.
+
+References:
+
+- https://docs.kernel.org/driver-api/edac.html
+- https://docs.hetzner.com/robot/dedicated-server/getting-started/root-server-guide/
+- https://docs.hetzner.com/robot/general/server-auction-faqs/

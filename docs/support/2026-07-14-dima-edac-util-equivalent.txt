@@ -1,0 +1,111 @@
+EDAC diagnostic output for server dima (5.9.13.35)
+Collected: 2026-07-14T13:43:53Z
+
+Operating system
+----------------
+OS: Talos Linux v1.13.5
+Kernel: 6.18.36-talos
+
+Talos Linux is an immutable, minimal operating system and does not include the
+edac-util package. The requested binary is absent from both standard locations:
+
+  /usr/bin/edac-util:  no such file or directory
+  /usr/sbin/edac-util: no such file or directory
+
+The values below were read directly from Linux EDAC sysfs, which is the kernel
+data source used by edac-util.
+
+Memory controller summary
+-------------------------
+Path: /sys/devices/system/edac/mc/mc0
+
+  mc_name:             F17h_M70h
+  size_mb:             131072
+  max_location:        csrow 3 channel 1
+  seconds_since_reset: 1823724
+  ce_count:            48509
+  ce_noinfo_count:     0
+  ue_count:            0
+  ue_noinfo_count:     0
+
+CSROW and channel counters
+--------------------------
+  csrow0:
+    size_mb:      32768
+    mem_type:     Unbuffered-DDR4
+    edac_mode:    SECDED
+    ce_count:     48509
+    ue_count:     0
+    channel0 CE:  0       label: mc#0csrow#0channel#0
+    channel1 CE:  48509   label: mc#0csrow#0channel#1
+
+  csrow1:
+    size_mb:      32768
+    mem_type:     Unbuffered-DDR4
+    edac_mode:    SECDED
+    ce_count:     0
+    ue_count:     0
+    channel0 CE:  0       label: mc#0csrow#1channel#0
+    channel1 CE:  0       label: mc#0csrow#1channel#1
+
+  csrow2:
+    size_mb:      32768
+    mem_type:     Unbuffered-DDR4
+    edac_mode:    SECDED
+    ce_count:     0
+    ue_count:     0
+    channel0 CE:  0       label: mc#0csrow#2channel#0
+    channel1 CE:  0       label: mc#0csrow#2channel#1
+
+  csrow3:
+    size_mb:      32768
+    mem_type:     Unbuffered-DDR4
+    edac_mode:    SECDED
+    ce_count:     0
+    ue_count:     0
+    channel0 CE:  0       label: mc#0csrow#3channel#0
+    channel1 CE:  0       label: mc#0csrow#3channel#1
+
+Rank counters
+-------------
+  rank0: CE=0      UE=0
+  rank1: CE=48509  UE=0
+  rank2: CE=0      UE=0
+  rank3: CE=0      UE=0
+  rank4: CE=0      UE=0
+  rank5: CE=0      UE=0
+  rank6: CE=0      UE=0
+  rank7: CE=0      UE=0
+
+Affected logical EDAC location
+------------------------------
+  rank:          rank1
+  dimm_label:    mc#0csrow#0channel#1
+  dimm_location: csrow 0 channel 1
+  rank size:     16384 MB
+  memory type:   Unbuffered-DDR4
+  EDAC mode:     SECDED
+
+This is the logical location reported by the AMD EDAC driver. Mapping it to the
+physical motherboard slot should be confirmed using the server/mainboard layout.
+
+Representative retained MCE record
+----------------------------------
+Timestamp: 2026-07-13T08:04:32Z
+
+  [Hardware Error]: Corrected error, no action required.
+  [Hardware Error]: CPU:0 (17:71:0)
+  MC18_STATUS[-|CE|MiscV|AddrV|-|-|SyndV|CECC|-|-|-]: 0x9c2040000000011b
+  [Hardware Error]: Error Addr: 0x0000000bd22d08c0
+  [Hardware Error]: IPID: 0x0000009600150f00
+  [Hardware Error]: Syndrome: 0x35b700400a800d00
+  [Hardware Error]: Unified Memory Controller Ext. Error Code: 0
+  EDAC MC0: 1 CE Cannot decode normalized address on
+  mc#0csrow#0channel#1 (csrow:0 channel:1 grain:64 syndrome:0x40)
+  [Hardware Error]: cache level: L3/GEN, tx: GEN, mem-tx: RD
+
+Maintenance state
+-----------------
+Kubernetes node tc-prod-wk-dima is Ready,SchedulingDisabled and has been drained.
+Only DaemonSet pods remain. The server is available for the requested full hardware
+check and may be offline for approximately 5-6 hours.

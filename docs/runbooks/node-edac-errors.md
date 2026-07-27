@@ -49,3 +49,10 @@ After evacuation, provide the server vendor with timestamps, the affected EDAC
 channel/DIMM location, MCE records, hardware inventory, firmware version, and a
 comparison with unaffected nodes. Keep the node cordoned until the hardware has
 been inspected or replaced and a post-maintenance memory test is clean.
+
+## Case history
+
+- [`2026-07-14 - Repeated EDAC/MCE memory errors on tc-prod-wk-dima`](../rca/2026-07-14-dima-edac-memory-errors.md)
+  documents a 48,509-error intermittent fault, a clean but non-conclusive vendor
+  test, the production-load validation used before returning the node to service,
+  and the stricter recurrence policy for that node.
