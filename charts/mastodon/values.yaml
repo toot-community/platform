@@ -313,7 +313,7 @@ streaming:
   image:
     repository: ghcr.io/mastodon/mastodon-streaming
     pullPolicy: IfNotPresent
-    tag: v4.6.3@sha256:eed207164ce96d474c2e6c0f4f7a63f8571ee44b781cd23a14360f381b2392d2
+    tag: v4.6.4@sha256:738f31d51e546cc2d3fa65734ef9c1169a81cf16dbb4ea19f5f450241e3589ff
 
   # Override database SSL mode for streaming
   databaseSslMode: no-verify
