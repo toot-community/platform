@@ -42,6 +42,6 @@ helmCharts:
     releaseName: vault-secrets-operator
     namespace: vault
     valuesFile: vso-values.yaml
-    version: "1.4.1"
+    version: "1.6.2"
     includeCRDs: true
     repo: https://helm.releases.hashicorp.com
