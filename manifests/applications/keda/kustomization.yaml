@@ -6,7 +6,7 @@ resources:
 
 helmCharts:
   - name: keda
-    version: "2.20.2"
+    version: "2.21.0"
     releaseName: keda
     namespace: keda
     repo: https://kedacore.github.io/charts
