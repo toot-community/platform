@@ -6,7 +6,7 @@ resources: []
 
 helmCharts:
   - name: haproxy
-    version: "1.29.0"
+    version: "1.30.2"
     releaseName: haproxy-onload
     namespace: *namespace
     valuesFile: helm-values.yaml
