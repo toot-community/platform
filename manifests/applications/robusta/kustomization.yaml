@@ -20,4 +20,4 @@ images:
   - name: robustadev/holmes
     newTag: 0.36.0@sha256:8720c9f88f3cc306d6db084b6d09dea1c7c87ab24d0f70052c694fc0601008dd
   - name: robustadev/kubewatch
-    newTag: v2.15.0@sha256:8502cd13f4c1e37cb6cc0ca949370d34037cce99c978086371e85407921ec322
+    newTag: v2.16.1@sha256:0ca52cebc9dc6f79046bce42dd6c294f872e6c6d723d5ecaabdcf2f05c2b49f4
