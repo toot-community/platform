@@ -36,7 +36,7 @@ helmCharts:
     releaseName: vault
     namespace: vault
     valuesFile: values.yaml
-    version: "0.34.0"
+    version: "0.34.1"
     repo: https://helm.releases.hashicorp.com
   - name: vault-secrets-operator
     releaseName: vault-secrets-operator
