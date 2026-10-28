@@ -25,7 +25,7 @@ smtp:
   server: email-smtp.eu-west-1.amazonaws.com
 
 search:
-  enabled: true
+  enabled: false
   preset: small_cluster
 
 database:
@@ -104,18 +104,24 @@ sidekiq:
     # thread), so run many threads per pod. min == max pins it; no dependency on VictoriaMetrics.
     - name: push
       concurrency: 100
-      replicas: 40
+      replicas: 50
       queues:
         - push
+      # Fixed capacity: no surge pods, replace at most a quarter at a time.
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 0
+          maxUnavailable: 25%
       autoscaling:
         keda:
           enabled: true
           preset: federation
-          minReplicaCount: 40
-          maxReplicaCount: 40
+          minReplicaCount: 50
+          maxReplicaCount: 50
       resources:
         requests:
-          cpu: 800m
+          cpu: 650m
           memory: 700Mi
         limits:
           memory: 2Gi
