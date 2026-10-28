@@ -104,7 +104,7 @@ sidekiq:
     # thread), so run many threads per pod. min == max pins it; no dependency on VictoriaMetrics.
     - name: push
       concurrency: 100
-      replicas: 50
+      replicas: 56
       queues:
         - push
       # Fixed capacity: no surge pods, replace at most a quarter at a time.
@@ -117,8 +117,8 @@ sidekiq:
         keda:
           enabled: true
           preset: federation
-          minReplicaCount: 50
-          maxReplicaCount: 50
+          minReplicaCount: 56
+          maxReplicaCount: 56
       resources:
         requests:
           cpu: 650m
