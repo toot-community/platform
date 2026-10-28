@@ -159,16 +159,6 @@ vpas:
     resourcePolicy:
       containerPolicies:
         - containerName: "*"
-  # descheduler
-  - name: descheduler-vpa
-    namespace: kube-system
-    targetRef:
-      apiVersion: apps/v1
-      kind: Deployment
-      name: descheduler
-    resourcePolicy:
-      containerPolicies:
-        - containerName: "*"
   # dex
   - name: dex-vpa
     namespace: dex

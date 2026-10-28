@@ -7,7 +7,6 @@ resources:
   - cert-manager.yaml
   - cilium.yaml
   - cloudnative-pg.yaml
-  - descheduler.yaml
   - dex.yaml
   - elastic-operator.yaml
   - haproxy-onload.yaml
