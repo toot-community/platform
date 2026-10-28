@@ -62,16 +62,18 @@ spec:
 ---
 # Self-destruct: ~3,200+ Sidekiq push threads open far more client connections than the
 # default max_client_conn (1000) allows. pgbouncer was also at 90-92Mi of its 100Mi limit.
-# default_pool_size stays under Postgres max_connections (200): 2 poolers x 90 = 180.
+# 3 poolers (the base anti-affinity allows one per worker node) spread the single-threaded
+# pgbouncer load; default_pool_size stays under Postgres max_connections (200): 3 x 55 = 165.
 apiVersion: postgresql.cnpg.io/v1
 kind: Pooler
 metadata:
   name: database-pooler-rw
 spec:
+  instances: 3
   pgbouncer:
     parameters:
       max_client_conn: "3000"
-      default_pool_size: "90"
+      default_pool_size: "55"
   template:
     spec:
       containers:

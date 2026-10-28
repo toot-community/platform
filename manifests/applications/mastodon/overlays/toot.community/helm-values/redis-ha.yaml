@@ -12,3 +12,11 @@ haproxy:
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
+  # Self-destruct: ~5k+ Sidekiq connections through 3 haproxy pods; they sat at 117-123Mi of
+  # the 128Mi base limit.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 512Mi
