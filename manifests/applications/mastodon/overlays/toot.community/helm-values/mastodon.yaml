@@ -84,15 +84,15 @@ sidekiq:
   workers:
     - name: default
       concurrency: 25
-      replicas: 5
+      replicas: 2
       queues:
         - default
       autoscaling:
         keda:
           enabled: true
           preset: default
-          minReplicaCount: 5
-          maxReplicaCount: 25
+          minReplicaCount: 2
+          maxReplicaCount: 5
       resources:
         requests:
           cpu: 1111m
@@ -100,19 +100,38 @@ sidekiq:
         limits:
           memory: 8Gi
 
-    - name: federation
-      concurrency: 25
-      replicas: 3
+    # Dedicated worker for ActivityPub delivery during self-destruct. I/O bound (~7m CPU per
+    # thread), so run many threads per pod. min == max pins it; no dependency on VictoriaMetrics.
+    - name: push
+      concurrency: 100
+      replicas: 40
       queues:
         - push
+      autoscaling:
+        keda:
+          enabled: true
+          preset: federation
+          minReplicaCount: 40
+          maxReplicaCount: 40
+      resources:
+        requests:
+          cpu: 800m
+          memory: 700Mi
+        limits:
+          memory: 2Gi
+
+    - name: federation
+      concurrency: 25
+      replicas: 1
+      queues:
         - ingress
         - fasp
       autoscaling:
         keda:
           enabled: true
           preset: federation
-          minReplicaCount: 3
-          maxReplicaCount: 20
+          minReplicaCount: 1
+          maxReplicaCount: 3
       resources:
         requests:
           cpu: 1111m
