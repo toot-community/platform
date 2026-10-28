@@ -59,3 +59,26 @@ spec:
   configuration:
     endpointURL: https://0ae89288096e9795bb1a5d327d89aec5.r2.cloudflarestorage.com
     destinationPath: s3://toot-community-cnpg-storage/v20260414/
+---
+# Self-destruct: ~3,200+ Sidekiq push threads open far more client connections than the
+# default max_client_conn (1000) allows. pgbouncer was also at 90-92Mi of its 100Mi limit.
+# default_pool_size stays under Postgres max_connections (200): 2 poolers x 90 = 180.
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: database-pooler-rw
+spec:
+  pgbouncer:
+    parameters:
+      max_client_conn: "3000"
+      default_pool_size: "90"
+  template:
+    spec:
+      containers:
+        - name: pgbouncer
+          resources:
+            requests:
+              cpu: 10m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
