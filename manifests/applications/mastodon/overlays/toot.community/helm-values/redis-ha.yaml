@@ -2,9 +2,11 @@ redis:
   resources:
     requests:
       cpu: 200m
-      memory: 2Gi
+      memory: 8Gi
+    # Self-destruct: one SelfDestructScheduler run enqueues ~3.4M DeliveryWorker jobs (50 accounts x ~68k inboxes).
+    # With the 940k-entry retry set that peaked past the old 4Gi limit (OOMKilled 2026-10-28 16:09 UTC).
     limits:
-      memory: 4Gi
+      memory: 16Gi
 
 haproxy:
   deploymentStrategy:
