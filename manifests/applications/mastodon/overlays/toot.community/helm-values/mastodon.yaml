@@ -41,8 +41,8 @@ web:
   replicas: 4
   resources:
     requests:
-      cpu: 683m
-      memory: 4Gi
+      cpu: 150m
+      memory: 1900Mi
     limits:
       memory: 8Gi
   autoscaling:
@@ -56,10 +56,10 @@ streaming:
   replicas: 3
   resources:
     requests:
-      cpu: 21m
-      memory: 100Mi
+      cpu: 25m
+      memory: 250Mi
     limits:
-      memory: 100Mi
+      memory: 250Mi
 
 ingress:
   web:
@@ -95,8 +95,8 @@ sidekiq:
           maxReplicaCount: 5
       resources:
         requests:
-          cpu: 1111m
-          memory: 4Gi
+          cpu: 40m
+          memory: 750Mi
         limits:
           memory: 8Gi
 
@@ -134,8 +134,8 @@ sidekiq:
           maxReplicaCount: 3
       resources:
         requests:
-          cpu: 1111m
-          memory: 4Gi
+          cpu: 250m
+          memory: 640Mi
         limits:
           memory: 8Gi
 
@@ -153,8 +153,8 @@ sidekiq:
           maxReplicaCount: 15
       resources:
         requests:
-          cpu: 1111m
-          memory: 4Gi
+          cpu: 210m
+          memory: 600Mi
         limits:
           memory: 8Gi
 
@@ -172,8 +172,8 @@ sidekiq:
           maxReplicaCount: 5
       resources:
         requests:
-          cpu: 1111m
-          memory: 4Gi
+          cpu: 25m
+          memory: 512Mi
         limits:
           memory: 8Gi
 
@@ -184,8 +184,8 @@ sidekiq:
         - scheduler
       resources:
         requests:
-          cpu: 317m
-          memory: 1Gi
+          cpu: 190m
+          memory: 768Mi
         limits:
           memory: 2Gi
 
