@@ -9,8 +9,8 @@ mastodon:
   localDomain: *instanceDomain
   limitedFederationMode: false
   authorizedFetch: true
-  extraEnv: {}
-    # OTEL_RUBY_INSTRUMENTATION_PG_ENABLED: "false"
+  extraEnv:
+    SELF_DESTRUCT: "InRvb3QuY29tbXVuaXR5Ig==--f7b7fc2d5ea512b1919afbab43457384644b0229"
 
 s3:
   endpoint: https://0ae89288096e9795bb1a5d327d89aec5.r2.cloudflarestorage.com
