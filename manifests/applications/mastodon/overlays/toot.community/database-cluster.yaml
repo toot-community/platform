@@ -3,7 +3,9 @@ kind: Cluster
 metadata:
   name: database
 spec:
-  instances: 3
+  # 2 instances (primary + one replica) during self-destruct: the third replica sat idle at
+  # 4 CPU requests. Keep one replica in case a node fails.
+  instances: 2
   imageName: ghcr.io/cloudnative-pg/postgresql:17.6
 
   storage:
